@@ -1,0 +1,569 @@
+import { useState } from "react";
+import { Dialog } from "@mui/material";
+import { X } from "lucide-react";
+import type { Change, Inputs, Order, Supply } from "./api";
+export const priorities = {
+  network: "Торговая сеть",
+  wholesale: "Опт",
+  stock: "В запас",
+};
+export const kinds = {
+  jar: "Банки",
+  lid: "Крышки",
+  box: "Коробки",
+  tablet: "Таблетки",
+};
+export type Mode =
+  | "Заказ"
+  | "Остатки"
+  | "Невыход"
+  | "Простой"
+  | "Закрепление"
+  | "Параметры"
+  | "Материалы"
+  | "Сохранить версию";
+export type Config = { start: string; days: number; asOf: string };
+export const local = (v: string) =>
+  v.length === 16 ? v + ":00+03:00" : v + "+03:00";
+export function Editor({
+  mode,
+  i,
+  order,
+  config,
+  date,
+  close,
+  submit,
+  partial,
+}: {
+  mode: Mode;
+  i: Inputs;
+  order?: Order;
+  config: Config;
+  date: string;
+  close: () => void;
+  submit: (changes: Change[], c?: Config, note?: string) => void;
+  partial: boolean;
+}) {
+  const [sku, setSku] = useState(order?.sku ?? i.skus[0].sku);
+  const [team, setTeam] = useState(i.teams[0].team_id);
+  const [day, setDay] = useState(date);
+  const [kind, setKind] = useState<Supply["kind"]>("box");
+  const [error, setError] = useState("");
+  const t = i.teams.find((a) => a.team_id === team)!;
+  const a = i.absences.find((a) => a.team_id === team && a.date === day) ?? t;
+  const stock = i.stocks.find((s) => s.sku === sku);
+  const supply = i.supplies.find((s) => s.sku === sku && s.kind === kind);
+  const product = (
+    <label>
+      Позиция
+      <select aria-label="Позиция" value={sku} onChange={(e) => setSku(e.target.value)}>
+        {i.skus.map((s) => (
+          <option key={s.sku} value={s.sku}>
+            {s.sku} · {s.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const stocks = (
+    <div className="pair" key={sku}>
+      <label>
+        Общий остаток SKU, шт.
+        <input
+          name="finished"
+          type="number"
+          min="0"
+          required
+          defaultValue={stock?.finished_pcs}
+        />
+      </label>
+      <label>
+        Плёнка, кг
+        <input
+          name="film"
+          inputMode="decimal"
+          placeholder="Нет данных"
+          defaultValue={stock?.film_kg ?? ""}
+        />
+      </label>
+    </div>
+  );
+  return (
+    <Dialog
+      open
+      onClose={close}
+      fullWidth
+      maxWidth="sm"
+      aria-labelledby="heading"
+    >
+      <form
+        className="editor"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget);
+          const v = (k: string) => String(f.get(k) ?? "").trim();
+          const num = (k: string) => Number(v(k).replace(",", "."));
+          const time = {
+            start: local(v("start")),
+            end: local(v("end")),
+            machine_id: v("machine"),
+          };
+          if (
+            ["Простой", "Закрепление"].includes(mode) &&
+            time.end <= time.start
+          )
+            return setError("Конец должен быть позже начала");
+          const changes: Change[] = [];
+          if (
+            f.has("cancel") &&
+            !order?.cancelled &&
+            !confirm("Отменить заказ и освободить его резерв при пересчёте?")
+          )
+            return;
+          if (mode === "Простой" && !v("reason"))
+            return setError("Укажите причину простоя");
+          if (mode === "Заказ") {
+            if (!v("id") || !v("customer"))
+              return setError("Заполните ID и клиента");
+            if (!order && i.orders.some((o) => o.order_id === v("id")))
+              return setError("ID уже существует. Откройте заказ в таблице.");
+            changes.push({
+              op: "put_order",
+              value: {
+                order_id: v("id"),
+                customer: v("customer"),
+                sku,
+                qty: num("qty"),
+                ship_date: v("date"),
+                cancelled: f.has("cancel"),
+                priority: v("priority") as Order["priority"],
+                truck_confirmed:
+                  v("truck") === "" ? null : v("truck") === "yes",
+                comment: v("comment"),
+              },
+            });
+          }
+          if (mode === "Остатки" || mode === "Заказ") {
+            if (!Number.isFinite(num("film")) || num("film") < 0)
+              return setError("Укажите неотрицательный остаток плёнки");
+            if (
+              !stock ||
+              stock.finished_pcs !== num("finished") ||
+              stock.film_kg !== (v("film") ? num("film") : null)
+            )
+              changes.push({
+                op: "put_stock",
+                value: {
+                  sku,
+                  finished_pcs: num("finished"),
+                  film_kg: v("film") ? num("film") : null,
+                },
+              });
+          }
+          if (mode === "Материалы")
+            changes.push({
+              op: "put_supply",
+              value: {
+                sku,
+                kind,
+                available_pcs: v("available") ? num("available") : null,
+                per_unit: num("per"),
+                ready_at: v("ready") ? local(v("ready")) : null,
+              },
+            });
+          if (mode === "Невыход")
+            changes.push({
+              op: "put_absence",
+              value: {
+                team_id: team,
+                date: day,
+                absent_men: num("m"),
+                absent_women: num("w"),
+              },
+            });
+          if (mode === "Простой")
+            changes.push({
+              op: "set_outages",
+              value: [...i.outages, { ...time, reason: v("reason") }],
+            });
+          if (mode === "Закрепление")
+            changes.push({
+              op: "set_locks",
+              value: [
+                ...i.locks,
+                { ...time, order_id: v("id"), qty: num("qty") },
+              ],
+            });
+          if (mode === "Параметры")
+            return submit(
+              [
+                {
+                  op: "set_settings",
+                  value: { useful_min: num("min"), hire_limit: num("limit") },
+                },
+              ],
+              { start: v("date"), days: num("days"), asOf: v("asof") },
+            );
+          submit(
+            changes,
+            undefined,
+            mode === "Сохранить версию" ? v("note") : undefined,
+          );
+        }}
+      >
+        <div className="line">
+          <h2 id="heading">
+            {mode === "Заказ"
+              ? order
+                ? "Изменить заказ"
+                : "Новый заказ"
+              : mode}
+          </h2>
+          <button type="button" aria-label="Закрыть" onClick={close}>
+            <X size={18} />
+          </button>
+        </div>
+        {mode === "Заказ" && (
+          <>
+            <div className="pair">
+              <label>
+                ID заказа
+                <input
+                  required
+                  maxLength={80}
+                  name="id"
+                  readOnly={!!order}
+                  defaultValue={order?.order_id}
+                />
+              </label>
+              <label>
+                Клиент
+                <input
+                  required
+                  name="customer"
+                  defaultValue={order?.customer}
+                />
+              </label>
+            </div>
+            {product}
+            <div className="pair">
+              <label>
+                Количество, шт.
+                <input
+                  required
+                  type="number"
+                  min="1"
+                  name="qty"
+                  defaultValue={order?.qty}
+                />
+              </label>
+              <label>
+                Отгрузка
+                <input
+                  type="date"
+                  name="date"
+                  required
+                  defaultValue={order?.ship_date ?? date}
+                />
+              </label>
+            </div>
+            <div className="pair">
+              <label>
+                Приоритет
+                <select
+                  name="priority"
+                  defaultValue={order?.priority ?? "wholesale"}
+                >
+                  {Object.entries(priorities).map(([v, n]) => (
+                    <option key={v} value={v}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Машина подтверждена
+                <select
+                  name="truck"
+                  defaultValue={
+                    order?.truck_confirmed == null
+                      ? ""
+                      : order.truck_confirmed
+                        ? "yes"
+                        : "no"
+                  }
+                >
+                  <option value="">Неизвестно</option>
+                  <option value="yes">Да</option>
+                  <option value="no">Нет</option>
+                </select>
+              </label>
+            </div>
+            {stocks}
+            <small>Общий запас используется всеми заказами этой позиции.</small>
+            <label>
+              Комментарий
+              <textarea
+                name="comment"
+                maxLength={1000}
+                defaultValue={order?.comment}
+              />
+            </label>
+            {order && (
+              <label>
+                <input
+                  type="checkbox"
+                  name="cancel"
+                  defaultChecked={order.cancelled}
+                />{" "}
+                Отменить заказ при пересчёте
+              </label>
+            )}
+          </>
+        )}
+        {mode === "Остатки" && (
+          <>
+            {product}
+            {stocks}
+          </>
+        )}
+        {mode === "Материалы" && (
+          <>
+            {product}
+            <label>
+              Материал
+              <select
+                value={kind}
+                onChange={(e) => setKind(e.target.value as Supply["kind"])}
+              >
+                {Object.entries(kinds).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div key={sku + kind}>
+              <label>
+                Доступно, шт.
+                <input
+                  name="available"
+                  type="number"
+                  min="0"
+                  defaultValue={supply?.available_pcs ?? ""}
+                />
+              </label>
+              <label>
+                Расход на единицу
+                <input
+                  required
+                  name="per"
+                  type="number"
+                  min="1"
+                  defaultValue={supply?.per_unit ?? 1}
+                />
+              </label>
+              <label>
+                Готовность
+                <input
+                  type="datetime-local"
+                  name="ready"
+                  defaultValue={supply?.ready_at?.slice(0, 16)}
+                />
+              </label>
+            </div>
+          </>
+        )}
+        {mode === "Невыход" && (
+          <>
+            <label>
+              Бригада
+              <select value={team} onChange={(e) => setTeam(e.target.value)}>
+                {i.teams.map((t) => (
+                  <option key={t.team_id} value={t.team_id}>
+                    {t.area} · {t.shift}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Дата
+              <input
+                type="date"
+                required
+                value={day}
+                onChange={(e) => setDay(e.target.value)}
+              />
+            </label>
+            <p>
+              Штат {t.men} м / {t.women} ж. Укажите итоговое число
+              отсутствующих.
+            </p>
+            <div className="pair" key={team + day}>
+              <label>
+                Мужчин
+                <input
+                  type="number"
+                  name="m"
+                  required
+                  min={0}
+                  max={t.men}
+                  defaultValue={a.absent_men}
+                />
+              </label>
+              <label>
+                Женщин
+                <input
+                  type="number"
+                  name="w"
+                  required
+                  min={0}
+                  max={t.women}
+                  defaultValue={a.absent_women}
+                />
+              </label>
+            </div>
+          </>
+        )}
+        {(mode === "Простой" || mode === "Закрепление") && (
+          <>
+            <label>
+              Станок
+              <select name="machine">
+                {i.machines.map((m) => (
+                  <option key={m.machine_id}>{m.machine_id}</option>
+                ))}
+              </select>
+            </label>
+            <div className="pair">
+              <label>
+                Начало
+                <input
+                  required
+                  type="datetime-local"
+                  name="start"
+                  defaultValue={date + "T08:00"}
+                />
+              </label>
+              <label>
+                Конец
+                <input
+                  required
+                  type="datetime-local"
+                  name="end"
+                  defaultValue={date + "T16:00"}
+                />
+              </label>
+            </div>
+            {mode === "Простой" ? (
+              <label>
+                Причина
+                <input name="reason" required />
+              </label>
+            ) : (
+              <>
+                <label>
+                  Заказ
+                  <select required name="id">
+                    {i.orders
+                      .filter((o) => !o.cancelled)
+                      .map((o) => (
+                        <option key={o.order_id}>{o.order_id}</option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  Количество
+                  <input required min={1} name="qty" type="number" />
+                </label>
+              </>
+            )}
+          </>
+        )}
+        {mode === "Параметры" && (
+          <>
+            <div className="pair">
+              <label>
+                Начало периода
+                <input
+                  name="date"
+                  type="date"
+                  required
+                  defaultValue={config.start}
+                />
+              </label>
+              <label>
+                Дней
+                <input
+                  name="days"
+                  type="number"
+                  min="1"
+                  max="31"
+                  required
+                  defaultValue={config.days}
+                />
+              </label>
+            </div>
+            <label>
+              Момент расчёта · Волгоград
+              <input
+                type="datetime-local"
+                required
+                name="asof"
+                defaultValue={config.asOf}
+              />
+            </label>
+            <div className="pair">
+              <label>
+                Полезных минут
+                <input
+                  name="min"
+                  type="number"
+                  min={390}
+                  max={420}
+                  required
+                  defaultValue={i.settings.useful_min}
+                />
+              </label>
+              <label>
+                Лимит найма
+                <input
+                  name="limit"
+                  type="number"
+                  min={20}
+                  max={22}
+                  required
+                  defaultValue={i.settings.hire_limit}
+                />
+              </label>
+            </div>
+          </>
+        )}
+        {mode === "Сохранить версию" && (
+          <>
+            <label>
+              Заметка
+              <textarea name="note" maxLength={1000} />
+            </label>
+            {partial && (
+              <label>
+                <input type="checkbox" required /> Сохранить вариант с
+                нерешёнными конфликтами
+              </label>
+            )}
+          </>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="actions">
+          <button type="button" onClick={close}>
+            Отмена
+          </button>
+          <button className="primary">
+            {mode === "Сохранить версию" ? "Сохранить" : "Применить"}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
