@@ -1,0 +1,10 @@
+/.codex-local/
+*.md
+.env
+*.keys
+*.db
+.venv/
+node_modules/
+__pycache__/
+*.log
+*.zip
