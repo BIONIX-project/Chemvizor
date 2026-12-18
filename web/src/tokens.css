@@ -1,0 +1,224 @@
+/* Общие цвета рабочих экранов, диалогов и предпросмотра в настройках. */
+:root {
+  /* Единая гарнитура с оптическим размером. Масштаб применяется один раз. */
+  --font-body: "Inter Variable", "Segoe UI", Arial, sans-serif;
+  --scale: 1;
+  --text-small: calc(12px * var(--scale));
+  --text-caption: calc(13px * var(--scale));
+  --text-ui: calc(14px * var(--scale));
+  --text-body: calc(16px * var(--scale));
+  --text-title: calc(20px * var(--scale));
+  --text-heading: calc(28px * var(--scale));
+  --text-hero: calc(32px * var(--scale));
+  --leading-ui: calc(20 / 14);
+  --leading-caption: calc(18 / 13);
+  --leading-heading: calc(36 / 28);
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+  --space-3xl: 64px;
+  --space-4xl: 96px;
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-pill: 999px;
+  --sidebar-width: calc(224px * var(--scale));
+  --container: 1600px;
+  --gutter: var(--space-lg);
+  /* Размеры задают минимум. Для длинных подписей строки растут по содержимому. */
+  --control-height: 38px;
+  --row-height: 40px;
+  --row-pad: 8px;
+  --track-pad: 6px;
+  --section-gap: 12px;
+  --panel-pad: 16px;
+  --bar-height: 28px;
+  --shell-top: 0px;
+  --table-top: 0px;
+  --dur-micro: 120ms;
+  --dur-short: 180ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --z-sticky: 3;
+  --z-dropdown: 10;
+  --z-sticky-nav: 20;
+  --z-backdrop: 30;
+  --z-modal: 40;
+  --z-toast: 50;
+  /* Лента знака BIONIX. Насыщенный голубой оставляем мелким деталям
+     моделей, большие поверхности и текст используют более спокойные тона. */
+  --brand-navy: #102b53;
+  --brand-blue: #055a84;
+  --brand-light: #91cdec;
+  --page: #f3f6f9;
+  --paper: #fdfefe;
+  --shade: #edf2f7;
+  --ink: #202d3d;
+  --muted: #526376;
+  --line: #d9e1ea;
+  --field: #748498;
+  --hover: #e5edf5;
+  --blue: var(--brand-blue);
+  --action: var(--brand-blue);
+  --action-text: #ffffff;
+  --focus: #006b97;
+  /* Цвета смен различаются по светлоте даже при обесцвечивании. */
+  --first: #bee4f6;
+  --first-text: #123e58;
+  --first-edge: #327394;
+  --second: #496387;
+  --second-text: #ffffff;
+  --second-edge: #061228;
+  --tint: #e7f1f9;
+  --on-tint: #18496c;
+  --mint: #e5f2ea;
+  --on-mint: #1b583e;
+  --warning: #fff6e3;
+  --warn-ink: #79500e;
+  --warning-line: #e6cc98;
+  --danger: #983b36;
+  --danger-fill: #fdf2f0;
+  --danger-line: #eccbc5;
+  --tab: #dceefa;
+  --tab-text: #0e4168;
+  --nav: #f9fbfd;
+  --nav-ink: var(--ink);
+  --nav-muted: #405368;
+  --nav-line: var(--line);
+  --nav-hover: var(--hover);
+  --disabled-fill: var(--shade);
+  --disabled-ink: var(--muted);
+  --scrim: #10233c66;
+  --pattern: #07142638;
+  --switch-thumb: #ffffff;
+  --control: var(--paper);
+  --segment: var(--paper);
+  --segment-edge: var(--field);
+  --night-track: var(--shade);
+  --shadow-panel: 0 4px 12px color-mix(in srgb, var(--ink) 4%, transparent);
+  --shadow-dropdown: 0 12px 32px #161f2b21;
+  --shadow-dialog: 0 24px 80px #10172540;
+  --color-paper: var(--paper);
+  --color-paper-2: var(--shade);
+  --color-paper-3: var(--page);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--action);
+  --color-accent-ink: var(--action-text);
+  --color-focus: var(--focus);
+  color-scheme: light;
+}
+:root[data-theme="warm"] {
+  --page: #f5f3ed;
+  --paper: #fffdf8;
+  --shade: #f1efe8;
+  --ink: #343128;
+  --muted: #635e53;
+  --line: #dfdcd2;
+  --field: #867d6e;
+  --hover: #ebe8de;
+  --nav: #fbf9f2;
+  --nav-muted: #514d44;
+  --action: #235a7b;
+  --blue: #204f71;
+  --focus: #155878;
+  --tab: #dfeaf1;
+  --tint: #eaf0f3;
+  --first: #c8e4ed;
+  --second: #506685;
+}
+:root[data-theme="dark"] {
+  /* Графитовые поверхности оставляют синий для навигации и данных. */
+  --page: #111214;
+  --paper: #1a1c20;
+  --shade: #25282d;
+  --control: #22252a;
+  --segment: #383d45;
+  --segment-edge: #535b66;
+  --night-track: #20232a;
+  --ink: #e4e6ea;
+  --muted: #a9afb9;
+  --line: #33363c;
+  --field: #717b88;
+  --hover: #30343b;
+  --blue: #92cbf0;
+  --action: #79bde7;
+  --action-text: #0d2332;
+  --focus: #8ed3ff;
+  --first: #8acbe0;
+  --first-text: #102432;
+  --first-edge: #486d7e;
+  --second: #36486e;
+  --second-text: #f0f4ff;
+  --second-edge: #97afe2;
+  --tint: #213344;
+  --on-tint: #c0e0f7;
+  --mint: #1e372e;
+  --on-mint: #a6debd;
+  --warning: #372d1c;
+  --warn-ink: #edcc91;
+  --warning-line: #715938;
+  --danger: #f2a49d;
+  --danger-fill: #321f22;
+  --danger-line: #67383e;
+  --tab: #203647;
+  --tab-text: #a8daf8;
+  --nav: #16171a;
+  --nav-muted: #b7bdc6;
+  --scrim: #030406b3;
+  --pattern: #e1edff1a;
+  --switch-thumb: var(--page);
+  --shadow-panel: 0 4px 12px #00000029;
+  --shadow-dropdown: 0 10px 24px #00000055;
+  --shadow-dialog: 0 20px 72px #00000085;
+  color-scheme: dark;
+}
+:root[data-contrast="true"] {
+  --segment-edge: var(--field);
+  --line: #7b828a;
+  --field: #495460;
+  --muted: #36404b;
+  --nav-muted: var(--ink);
+}
+:root[data-theme="dark"][data-contrast="true"] {
+  --line: #8895a4;
+  --field: #b9c3cf;
+  --muted: #dce3eb;
+}
+:root[data-size="large"] { --scale: 1.1; }
+:root[data-size="extra"] { --scale: 1.2; }
+:root[data-density="compact"] {
+  --control-height: 32px;
+  --row-height: 32px;
+  --row-pad: 5px;
+  --track-pad: 4px;
+  --section-gap: 8px;
+  --panel-pad: 12px;
+  --bar-height: 26px;
+  --caption-gap: 6px;
+}
+:root[data-density="roomy"] {
+  --control-height: 44px;
+  --row-height: 48px;
+  --row-pad: 12px;
+  --track-pad: 10px;
+  --section-gap: 16px;
+  --panel-pad: 20px;
+  --bar-height: 32px;
+  --caption-gap: 10px;
+}
+@media (max-width: 1000px) {
+  :root { --gutter: var(--space-md); }
+}
+@media (max-width: 700px) {
+  :root, :root[data-density] {
+    --gutter: var(--space-sm);
+    --control-height: 44px;
+    --text-heading: calc(24px * var(--scale));
+    --text-hero: calc(28px * var(--scale));
+    --panel-pad: 12px;
+  }
+}
