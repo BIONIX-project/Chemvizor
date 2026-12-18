@@ -1,0 +1,209 @@
+[
+  {
+    "dataset_id": "demo",
+    "base_version": 0,
+    "start_date": "2026-12-10",
+    "days": 3,
+    "as_of": "2026-12-10T07:30:00+03:00",
+    "changes": [
+      {
+        "op": "put_order",
+        "value": {
+          "order_id": "ORD-109",
+          "sku": "SKU-009",
+          "customer": "Клиент_5",
+          "priority": "wholesale",
+          "ship_date": "2026-12-12",
+          "truck_confirmed": null,
+          "qty": 462,
+          "cancelled": false,
+          "comment": "Срочный дозаказ"
+        }
+      },
+      {
+        "op": "put_stock",
+        "value": {
+          "sku": "SKU-009",
+          "finished_pcs": 336,
+          "film_kg": 277
+        }
+      }
+    ]
+  },
+  {
+    "preview_id": "pv1",
+    "expires_at": "2026-12-17T12:15:00+03:00",
+    "dataset_id": "demo",
+    "base_version": 0,
+    "inputs": {
+      "skus": [
+        {
+          "sku": "SKU-009",
+          "name": "Порошок 3 кг",
+          "area": "pe",
+          "primary": "Ст1",
+          "alternatives": [
+            "Ст5"
+          ],
+          "requires_scan": false,
+          "pcs_per_pallet": 252,
+          "rate_per_min": 12,
+          "film_g": 18,
+          "crew_size": 2,
+          "crew_rule": "1 м + 1 ж"
+        }
+      ],
+      "orders": [
+        {
+          "order_id": "ORD-109",
+          "sku": "SKU-009",
+          "customer": "Клиент_5",
+          "priority": "wholesale",
+          "ship_date": "2026-12-12",
+          "truck_confirmed": null,
+          "qty": 462,
+          "cancelled": false,
+          "comment": "Срочный дозаказ"
+        }
+      ],
+      "stocks": [
+        {
+          "sku": "SKU-009",
+          "finished_pcs": 336,
+          "film_kg": 277
+        }
+      ],
+      "machines": [
+        {
+          "machine_id": "Ст1",
+          "area": "pe",
+          "scanner": true
+        },
+        {
+          "machine_id": "Ст5",
+          "area": "pe",
+          "scanner": true
+        }
+      ],
+      "teams": [
+        {
+          "team_id": "pe1",
+          "area": "pe",
+          "shift": "1",
+          "men": 2,
+          "women": 1,
+          "absent_men": 0,
+          "absent_women": 0,
+          "transfer_rule": "Только внутри участка"
+        }
+      ],
+      "outages": [],
+      "absences": [],
+      "supplies": [],
+      "locks": [],
+      "settings": {
+        "useful_min": 390,
+        "hire_limit": 20
+      }
+    },
+    "result": {
+      "status": "feasible",
+      "needs": [
+        {
+          "order_id": "ORD-109",
+          "allocated_pcs": 336,
+          "produce_pcs": 126,
+          "pallets": 0.5,
+          "runtime_min": 10.5,
+          "film_kg": 2.268,
+          "film_left_kg": 274.732,
+          "scheduled_pcs": 126,
+          "unplanned_pcs": 0
+        }
+      ],
+      "jobs": [
+        {
+          "job_id": "j1",
+          "order_id": "ORD-109",
+          "area": "pe",
+          "machine_id": "Ст1",
+          "shift": "1",
+          "start": "2026-12-10T08:00:00+03:00",
+          "end": "2026-12-10T08:10:30+03:00",
+          "qty": 126,
+          "operation": "production",
+          "locked": false
+        }
+      ],
+      "staff": [
+        {
+          "area": "pe",
+          "shift": "1",
+          "start": "2026-12-10T08:00:00+03:00",
+          "end": "2026-12-10T16:00:00+03:00",
+          "required": {
+            "men": 2,
+            "women": 1
+          },
+          "own": {
+            "men": 2,
+            "women": 1
+          },
+          "incoming": {
+            "men": 0,
+            "women": 0
+          },
+          "outgoing": {
+            "men": 0,
+            "women": 0
+          },
+          "hired": {
+            "men": 0,
+            "women": 0
+          },
+          "missing": {
+            "men": 0,
+            "women": 0
+          }
+        }
+      ],
+      "transfers": [],
+      "hires": [],
+      "conflicts": [],
+      "diff": []
+    }
+  },
+  {
+    "preview_id": "pv1",
+    "base_version": 0,
+    "note": "Проверен срочный заказ"
+  },
+  {
+    "code": "NO_CAPACITY",
+    "severity": "blocking",
+    "order_id": "ORD-109",
+    "machine_id": "Ст1",
+    "area": "pe",
+    "message": "До отгрузки нет свободного окна",
+    "missing": 126,
+    "unit": "pcs",
+    "action": "Проверить Ст5 или согласовать новую дату"
+  },
+  {
+    "error": {
+      "code": "INVALID_IMPORT",
+      "message": "Проверьте исходную книгу",
+      "request_id": "r7",
+      "current_version": null,
+      "issues": [
+        {
+          "path": "/file",
+          "sheet": "Заказы_и_остатки",
+          "row": 5,
+          "column": "E",
+          "message": "Код отсутствует в справочнике"
+        }
+      ]
+    }
+  }
+]
