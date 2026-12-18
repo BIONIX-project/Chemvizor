@@ -1,0 +1,42 @@
+.faultCopy {
+  max-width: 460px;
+  min-width: 0;
+}
+.faultStatus {
+  display: flex;
+  align-items: center;
+  gap: 0.6ch;
+  margin-bottom: 20px;
+  font:
+    500 var(--text-ui)/1.4 Consolas,
+    monospace;
+  color: var(--blue);
+}
+.faultStatus::before {
+  content: "";
+  width: 28px;
+  border-top: 2px solid currentColor;
+  margin-right: 6px;
+}
+.faultCopy p {
+  max-width: 39ch;
+  line-height: 1.55;
+  color: var(--muted);
+  margin: 16px 0 28px;
+}
+.faultCopy button {
+  min-height: 46px;
+  padding-inline: 18px;
+  white-space: normal;
+}
+@media (max-width: 820px) {
+  .faultCopy {
+    width: 100%;
+  }
+  .faultCopy p {
+    margin: 12px 0 20px;
+  }
+  .faultStatus {
+    margin-bottom: 12px;
+  }
+}
