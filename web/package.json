@@ -1,0 +1,50 @@
+{
+  "name": "bionix-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --mode demo",
+    "live": "vite",
+    "build": "npm run typecheck && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "eslint src",
+    "test:e2e": "playwright test",
+    "api:types": "openapi-typescript ../api/openapi.json -o src/generated.ts"
+  },
+  "dependencies": {
+    "@emotion/react": "latest",
+    "@emotion/styled": "latest",
+    "@fontsource-variable/inter": "^5.3.2",
+    "@mui/material": "latest",
+    "@tanstack/react-query": "latest",
+    "@tanstack/react-table": "^8.21.3",
+    "lucide-react": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "latest",
+    "@types/node": "^22.20.8",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "@types/three": "^0.180.0",
+    "eslint": "^9",
+    "openapi-typescript": "^7",
+    "prettier": "^3",
+    "puppeteer-core": "^26.3.0",
+    "read-excel-file": "^9.3.29",
+    "typescript": "^5",
+    "typescript-eslint": "^8",
+    "vite": "^6",
+    "vitest": "^5.1.2",
+    "write-excel-file": "^4.1.17"
+  },
+  "overrides": {
+    "archiver-node": {
+      "minimatch": "11.0.13"
+    }
+  }
+}
