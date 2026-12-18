@@ -1,0 +1,109 @@
+.login form {
+  display: grid;
+  gap: 20px;
+  max-width: 392px;
+  width: 100%;
+  min-width: 0;
+}
+.loginNote {
+  margin-top: -8px;
+  color: var(--muted);
+  font-size: var(--text-body);
+  line-height: 1.55;
+  max-width: 38ch;
+  text-wrap: pretty;
+}
+.demoRoles {
+  display: flex;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+.demoRoles button {
+  font-weight: 500;
+  min-height: 44px;
+  border-color: var(--field);
+  background: transparent;
+  padding-inline: 14px;
+  flex: auto;
+  color: var(--ink);
+}
+.demoRoles svg {
+  color: var(--blue);
+}
+.loginField label {
+  display: block;
+  font-weight: 500;
+  font-size: var(--text-ui);
+  margin-bottom: var(--space-xs);
+}
+.loginField > div {
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+.loginField > div > svg {
+  position: absolute;
+  left: 15px;
+  width: 18px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.loginField input {
+  width: 100%;
+  height: 48px;
+  border-radius: var(--radius-control);
+  padding: 0 12px 0 44px;
+  font-size: var(--text-body);
+}
+.loginField > div:focus-within > svg {
+  color: var(--blue);
+}
+#accountPassword {
+  padding-right: 50px;
+}
+.loginField button {
+  position: absolute;
+  right: 4px;
+  color: var(--muted);
+  border: 0;
+  background: transparent;
+}
+.login .primary {
+  height: 48px;
+  border-radius: var(--radius-control);
+  gap: 12px;
+  font-size: var(--text-body);
+  font-weight: 600;
+  margin-top: 5px;
+}
+.login .formMessage {
+  color: var(--danger);
+  font-size: var(--text-ui);
+  overflow-wrap: anywhere;
+}
+.login .formMessage:empty {
+  margin-top: -20px;
+}
+
+@media (max-width: 820px) {
+  .login form {
+    gap: var(--space-md);
+  }
+  .loginNote {
+    font-size: var(--text-ui);
+  }
+  .demoRoles button {
+    padding-inline: var(--space-xs);
+  }
+  .login .formMessage:empty {
+    margin-top: -16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .login .primary svg {
+    transition: translate 180ms ease-out;
+  }
+  .login .primary:hover svg {
+    translate: 3px 0;
+  }
+}
