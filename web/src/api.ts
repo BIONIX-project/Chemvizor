@@ -1,188 +1,29 @@
-export type User = {
-  user: { id: string; login: string; role: "admin" | "planner" | "viewer" };
-  csrf_token: string;
-};
-export type Order = {
-  order_id: string;
-  sku: string;
-  customer: string;
-  priority: "network" | "stock" | "wholesale";
-  ship_date: string;
-  truck_confirmed: boolean | null;
-  qty: number;
-  cancelled: boolean;
-  comment: string;
-};
-export type Stock = {
-  sku: string;
-  finished_pcs: number;
-  film_kg: number | null;
-};
-export type Sku = {
-  sku: string;
-  name: string;
-  area: string;
-  primary: string;
-  alternatives: string[];
-  requires_scan: boolean | null;
-  pcs_per_pallet: number;
-  rate_per_min: number;
-  film_g: number;
-  crew_size: number;
-  crew_rule: string;
-};
-export type Absence = {
-  team_id: string;
-  date: string;
-  absent_men: number;
-  absent_women: number;
-};
-type Team = Omit<Absence, "date"> & {
-  area: string;
-  shift: string;
-  men: number;
-  women: number;
-  transfer_rule: string;
-};
+import type { components } from "./generated";
+
+type Schema = components["schemas"];
 export type Interval = { start: string; end: string };
-export type Outage = Interval & { machine_id: string; reason: string };
-export type Lock = Interval & {
-  machine_id: string;
-  order_id: string;
-  qty: number;
-};
-export type Supply = {
-  sku: string;
-  kind: "jar" | "lid" | "box" | "tablet";
-  available_pcs: number | null;
-  per_unit: number;
-  ready_at: string | null;
-};
-export type Inputs = {
-  orders: Order[];
-  stocks: Stock[];
-  skus: Sku[];
-  teams: Team[];
-  outages: Outage[];
-  locks: Lock[];
-  absences: Absence[];
-  supplies: Supply[];
-  machines: { machine_id: string; area: string; scanner: boolean | null }[];
-  settings: { useful_min: number; hire_limit: number };
-};
-type Ops = {
-  put_order: Order;
-  put_stock: Stock;
-  put_absence: Absence;
-  put_supply: Supply;
-  set_locks: Lock[];
-  set_outages: Outage[];
-  set_settings: Inputs["settings"];
-};
-export type Change = { [K in keyof Ops]: { op: K; value: Ops[K] } }[keyof Ops];
-export type RequestBody = {
-  dataset_id: string;
-  base_version: number;
-  start_date: string;
-  days: number;
-  as_of: string;
-  changes: Change[];
-};
-export type People = { men: number; women: number };
-export type Result = {
-  status: "partial" | "feasible";
-  needs: {
-    order_id: string;
-    allocated_pcs: number;
-    produce_pcs: number;
-    pallets: number;
-    runtime_min: number;
-    film_kg: number;
-    film_left_kg: number | null;
-    scheduled_pcs: number;
-    unplanned_pcs: number;
-  }[];
-  jobs: (Lock & {
-    job_id: string;
-    area: string;
-    shift: string;
-    operation: "production" | "press" | "prep";
-    locked: boolean;
-  })[];
-  staff: (Interval & {
-    area: string;
-    shift: string;
-    own: People;
-    incoming: People;
-    outgoing: People;
-    hired: People;
-    required: People;
-    missing: People;
-  })[];
-  transfers: (Interval & {
-    from_team: string;
-    to_area: string;
-    people: People;
-  })[];
-  hires: (Interval & { area: string; hours: 8 | 10 | 12; people: People })[];
-  conflicts: {
-    code: string;
-    severity: "blocking" | "warning";
-    order_id: string | null;
-    machine_id: string | null;
-    area: string | null;
-    message: string;
-    missing: number | null;
-    unit: "pcs" | "kg" | "people" | "min" | null;
-    action: string;
-  }[];
-  diff: {
-    entity: "order" | "job" | "staff" | "hire" | "conflict";
-    key: string;
-    before: string | null;
-    after: string | null;
-  }[];
-};
-export type Preview = {
-  preview_id: string;
-  expires_at: string;
-  dataset_id: string;
-  base_version: number;
-  inputs: Inputs;
-  result: Result;
-};
-export type Summary = {
-  plan_id: string;
-  dataset_id: string;
-  version: number;
-  created_at: string;
-  author: string;
-  note: string;
-};
-export type Plan = Summary & {
-  request: RequestBody;
-  inputs: Inputs;
-  result: Result;
-  rules_version: string;
-};
-export type Book = {
-  dataset_id: string;
-  filename: string;
-  latest_version: number;
-  created_at: string;
-  counts: { orders: number; skus: number; teams: number };
-  warnings: Issue[];
-};
-export type Issue = {
-  path: string;
-  sheet: string | null;
-  row: number | null;
-  column: string | null;
-  message: string;
-};
+export type User = Schema["SessionResponse"];
+export type Order = Schema["Order"];
+export type Stock = Schema["Stock-Output"];
+export type Sku = Schema["Sku"];
+export type Absence = Schema["Absence"];
+export type Outage = Schema["Outage"];
+export type Lock = Schema["Lock"];
+export type Supply = Schema["Supply"];
+export type Inputs = Schema["Inputs"];
+export type RequestBody = Schema["PreviewRequest-Output"];
+export type People = Schema["People"];
+export type Result = Schema["Result"];
+export type Preview = Schema["PreviewResponse"];
+export type Summary = Schema["Summary"];
+export type Plan = Schema["Plan"];
+export type Book = Schema["ImportRecord"];
+export type Issue = Schema["Issue"];
+export type Change = RequestBody["changes"][number];
+
 export const describe = (i: Issue) =>
   [i.sheet, i.row, i.column, i.path, i.message].filter(Boolean).join(" · ");
-export const demo = import.meta.env.DEV && import.meta.env.MODE === "demo";
+export const demo = import.meta.env.DEV && import.meta.env.MODE === "fixture";
 export class Failure extends Error {
   constructor(
     public status: number,
@@ -201,7 +42,7 @@ export async function api<T>(
   body?: unknown,
   key?: string,
 ): Promise<T> {
-  if (import.meta.env.DEV && import.meta.env.MODE === "demo")
+  if (import.meta.env.DEV && import.meta.env.MODE === "fixture")
     return (await import("./mock")).mock(
       path,
       session,

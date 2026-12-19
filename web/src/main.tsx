@@ -1588,15 +1588,6 @@ function Work({ user }: { user: User }) {
           Расчёт на {date(config.asOf)} в {time(config.asOf)}
         </span>
       )}
-      {demo && (
-        <details className="demoInfo">
-          <summary>Демо-режим</summary>
-          <p>
-            Данные сбросятся при обновлении страницы. Учебный расчёт не
-            проверяет технологические зависимости, тару и переброски.
-          </p>
-        </details>
-      )}
     </header>
   );
   if (!known) {
