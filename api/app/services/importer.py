@@ -176,6 +176,8 @@ def parse_workbook(content: bytes) -> tuple[Inputs, str]:
                 "crew_size": crew_size,
                 "crew_rule": str(record.get("Требование_по_полу") or ""),
             }
+            if sku["rate_per_min"] <= 0:
+                raise ValueError("Скорость станка должна быть положительной")
             skus.append(sku)
             sku_names[sku_id] = sku["name"]
             for machine_id in [primary, *alternatives]:
@@ -203,7 +205,11 @@ def parse_workbook(content: bytes) -> tuple[Inputs, str]:
                         else None,
                     }
         except (ValueError, TypeError, ValidationError) as error:
-            column_index = next((i for i, cell in enumerate(row, 1) if cell not in (None, "")), 1)
+            column_index = (
+                headers.index("Скорость_уп_мин") + 1
+                if "Скорость" in str(error) and "Скорость_уп_мин" in headers
+                else headers.index("Код_SKU") + 1
+            )
             warnings.append(
                 {
                     "path": "/file",
@@ -294,7 +300,14 @@ def parse_workbook(content: bytes) -> tuple[Inputs, str]:
                 raise ValueError("Неоднозначный повторяющийся остаток одного SKU")
             stocks[sku_id] = stock
         except (ValueError, TypeError, ValidationError) as error:
-            col = headers.index("Код_SKU") + 1
+            field = (
+                "ID_Заказа"
+                if "Повторный ID" in str(error)
+                else "Заказ_шт"
+                if "Количество" in str(error)
+                else "Код_SKU"
+            )
+            col = headers.index(field) + 1 if field in headers else 1
             warnings.append(
                 {
                     "path": "/file",

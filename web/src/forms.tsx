@@ -137,10 +137,7 @@ export function Editor({
           if (mode === "Заказ") {
             if (!v("id") || !v("customer"))
               return setError("Заполните ID и клиента");
-            if (!v("id") || !v("customer"))
-              return setError(
-                "Введите номер заказа и клиента без пустых значений.",
-              );
+
             if (!order && i.orders.some((o) => o.order_id === v("id")))
               return setError("ID уже существует. Откройте заказ в таблице.");
             changes.push({
@@ -150,6 +147,7 @@ export function Editor({
                 customer: v("customer"),
                 sku,
                 qty: num("qty"),
+                rate_cap: v("speedLimit") ? num("speedLimit") : null,
                 ship_date: v("date"),
                 cancelled: f.has("cancel"),
                 priority: v("priority") as Order["priority"],
@@ -176,6 +174,12 @@ export function Editor({
                 },
               });
           }
+          if (
+            mode === "Материалы" &&
+            num("speed") &&
+            !(num("prepMen") + num("prepWomen"))
+          )
+            return setError("Укажите, сколько сотрудников готовят коробки.");
           if (mode === "Материалы")
             changes.push({
               op: "put_supply",
@@ -184,6 +188,10 @@ export function Editor({
                 kind,
                 available_pcs: v("available") ? num("available") : null,
                 per_unit: num("per"),
+                press_sku: v("press") || null,
+                prep_per_hour: num("speed") || null,
+                prep_men: num("prepMen"),
+                prep_women: num("prepWomen"),
                 ready_at: v("ready") ? local(v("ready")) : null,
               },
             });
@@ -195,12 +203,23 @@ export function Editor({
                 date: day,
                 absent_men: num("m"),
                 absent_women: num("w"),
+                hire_men_cap: v("hireMen") ? num("hireMen") : null,
+                hire_women_cap: v("hireWomen") ? num("hireWomen") : null,
               },
             });
           if (mode === "Простой")
             changes.push({
               op: "set_outages",
-              value: [...i.outages, { ...time, reason: v("reason") }],
+              value: [
+                ...i.outages,
+                ...Array.from(
+                  new Set([time.machine_id, ...f.getAll("also").map(String)]),
+                ).map((machine_id) => ({
+                  ...time,
+                  machine_id,
+                  reason: v("reason"),
+                })),
+              ],
             });
           if (mode === "Закрепление")
             changes.push({
@@ -287,6 +306,21 @@ export function Editor({
                 />
               </label>
             </div>
+            <details>
+              <summary>Снижение скорости для этой партии</summary>
+              <label>
+                Фактический предел, шт./мин
+                <input
+                  type="number"
+                  step="any"
+                  name="speedLimit"
+                  min="0.001"
+                  max={i.skus.find((x) => x.sku === sku)?.rate_per_min}
+                  defaultValue={order?.rate_cap ?? ""}
+                  placeholder="Пусто – по справочнику"
+                />
+              </label>
+            </details>
             <div className="pair">
               <label>
                 Приоритет
@@ -380,7 +414,12 @@ export function Editor({
                   name="per"
                   type="number"
                   min="1"
-                  defaultValue={supply?.per_unit ?? 1}
+                  placeholder={
+                    kind === "tablet" ? "Таблеток в пачке" : undefined
+                  }
+                  defaultValue={
+                    supply?.per_unit ?? (kind === "tablet" ? undefined : 1)
+                  }
                 />
               </label>
               <label>
@@ -391,6 +430,72 @@ export function Editor({
                   defaultValue={supply?.ready_at?.slice(0, 16)}
                 />
               </label>
+              {i.skus.find((x) => x.sku === sku)?.area === "ЦФГП" &&
+                kind === "tablet" && (
+                  <>
+                    <label>
+                      Если таблеток не хватает
+                      <select
+                        name="press"
+                        defaultValue={supply?.press_sku ?? ""}
+                      >
+                        <option value="">
+                          Использовать только готовый запас
+                        </option>
+                        {i.skus
+                          .filter((x) => x.area === "Пресс таблеток")
+                          .map((x) => (
+                            <option key={x.sku} value={x.sku}>
+                              {x.sku} · {x.name} · {x.rate_per_min} шт./мин
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <small>
+                      Выберите полуфабрикат только при совместимой рецептуре.
+                      Введите 0, если запаса нет.
+                    </small>
+                  </>
+                )}
+              {i.skus.find((x) => x.sku === sku)?.area === "ЦФГП" &&
+                kind === "box" && (
+                  <>
+                    <label>
+                      Подготовка коробок накануне, шт./ч
+                      <input
+                        type="number"
+                        min="1"
+                        name="speed"
+                        defaultValue={supply?.prep_per_hour ?? ""}
+                        placeholder="Пусто – только готовые коробки"
+                      />
+                    </label>
+                    <div className="pair">
+                      <label>
+                        Мужчин
+                        <input
+                          type="number"
+                          min="0"
+                          name="prepMen"
+                          defaultValue={supply?.prep_men ?? 0}
+                        />
+                      </label>
+                      <label>
+                        Женщин
+                        <input
+                          type="number"
+                          min="0"
+                          name="prepWomen"
+                          defaultValue={supply?.prep_women ?? 0}
+                        />
+                      </label>
+                    </div>
+                    <small>
+                      Задание нужно выдать до 09:00 за день до фасовки. Укажите
+                      норму только для подтверждённой бригады.
+                    </small>
+                  </>
+                )}
             </div>
           </>
         )}
@@ -450,6 +555,37 @@ export function Editor({
                 />
               </label>
             </div>
+            <details key={"hire" + team + day}>
+              <summary>Подрядчик не может прислать всех</summary>
+              <small>
+                Максимум доступных наёмников для этого участка и смены. 0 –
+                никто не выйдет, пусто – общий лимит.
+              </small>
+              <div className="pair">
+                <label>
+                  Доступно мужчин
+                  <input
+                    name="hireMen"
+                    type="number"
+                    min="0"
+                    defaultValue={
+                      "hire_men_cap" in a ? (a.hire_men_cap ?? "") : ""
+                    }
+                  />
+                </label>
+                <label>
+                  Доступно женщин
+                  <input
+                    name="hireWomen"
+                    type="number"
+                    min="0"
+                    defaultValue={
+                      "hire_women_cap" in a ? (a.hire_women_cap ?? "") : ""
+                    }
+                  />
+                </label>
+              </div>
+            </details>
           </>
         )}
         {(mode === "Простой" || mode === "Закрепление") && (
@@ -483,10 +619,25 @@ export function Editor({
               </label>
             </div>
             {mode === "Простой" ? (
-              <label>
-                Причина
-                <input name="reason" required />
-              </label>
+              <>
+                <label>
+                  Причина
+                  <input name="reason" required />
+                </label>
+                <details>
+                  <summary>Остановить ещё станки на это время</summary>
+                  <small>
+                    Например, при поломке общего компрессора. Отметьте только
+                    зависимые линии.
+                  </small>
+                  {i.machines.map((m) => (
+                    <label key={m.machine_id}>
+                      <input type="checkbox" name="also" value={m.machine_id} />
+                      {m.machine_id} · {m.area}
+                    </label>
+                  ))}
+                </details>
+              </>
             ) : (
               <>
                 <label>

@@ -165,6 +165,10 @@ export interface components {
     schemas: {
         /** Absence */
         Absence: {
+            /** Hire Men Cap */
+            hire_men_cap?: number | null;
+            /** Hire Women Cap */
+            hire_women_cap?: number | null;
             /** Team Id */
             team_id: string;
             /**
@@ -435,6 +439,8 @@ export interface components {
         };
         /** Order */
         Order: {
+            /** Rate Cap */
+            rate_cap?: number | null;
             /** Order Id */
             order_id: string;
             /** Sku */
@@ -787,6 +793,20 @@ export interface components {
             per_unit: number;
             /** Ready At */
             ready_at: string | null;
+            /** Press Sku */
+            press_sku?: string | null;
+            /** Prep Per Hour */
+            prep_per_hour?: number | null;
+            /**
+             * Prep Men
+             * @default 0
+             */
+            prep_men: number;
+            /**
+             * Prep Women
+             * @default 0
+             */
+            prep_women: number;
         };
         /** Team */
         Team: {

@@ -1,14 +1,12 @@
 from datetime import date
-from pathlib import Path
 
 from app.domain.models import PreviewRequest
 from app.domain.planner import calculate
 from app.services.importer import ImportFailure, parse_workbook
 
 
-def test_demo_import_and_ord109_example():
-    workbook = Path(__file__).resolve().parents[2] / "BIONIX-demo.xlsx"
-    inputs, _ = parse_workbook(workbook.read_bytes())
+def test_demo_import_and_ord109_example(workbook_bytes):
+    inputs, _ = parse_workbook(workbook_bytes)
     assert (len(inputs.skus), len(inputs.orders), len(inputs.teams)) == (22, 15, 7)
     payload = inputs.model_dump(mode="json")
     payload["skus"] = [sku for sku in payload["skus"] if sku["sku"] == "SKU-009"]
@@ -69,9 +67,8 @@ def test_demo_import_and_ord109_example():
     assert result.status == "feasible"
 
 
-def test_second_shift_absence():
-    workbook = Path(__file__).resolve().parents[2] / "BIONIX-demo.xlsx"
-    inputs, _ = parse_workbook(workbook.read_bytes())
+def test_second_shift_absence(workbook_bytes):
+    inputs, _ = parse_workbook(workbook_bytes)
     data = inputs.model_dump(mode="json")
     data["skus"] = [item for item in data["skus"] if item["sku"] == "SKU-009"]
     data["orders"] = [
@@ -89,7 +86,9 @@ def test_second_shift_absence():
     ]
     data["stocks"] = [{"sku": "SKU-009", "finished_pcs": 336, "film_kg": 277}]
     data["machines"] = [machine for machine in data["machines"] if machine["machine_id"] in {"Ст1", "Ст5"}]
-    source_team = next(team for team in data["teams"] if team["team_id"] == "team-Полиэтилен-3")
+    source_team = next(
+        team for team in data["teams"] if team["area"] == "Полиэтилен" and team["shift"] == "2"
+    )
     data["teams"] = [
         {
             **source_team,
@@ -128,9 +127,8 @@ def test_reject_non_xlsx():
         raise AssertionError("invalid file accepted")
 
 
-def test_all_scheduled_machine_intervals_are_disjoint():
-    workbook = Path(__file__).resolve().parents[2] / "BIONIX-demo.xlsx"
-    inputs, _ = parse_workbook(workbook.read_bytes())
+def test_all_scheduled_machine_intervals_are_disjoint(workbook_bytes):
+    inputs, _ = parse_workbook(workbook_bytes)
     request = PreviewRequest(
         dataset_id="demo",
         base_version=0,

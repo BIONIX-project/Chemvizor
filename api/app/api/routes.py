@@ -5,6 +5,8 @@ import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
+from threading import Lock
+from time import monotonic
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -206,10 +208,33 @@ class SaveRequest(BaseModel):
     note: str = Field(max_length=1000)
 
 
+LOGIN_WINDOW = 60
+LOGIN_ATTEMPTS = 8
+_login_guard = Lock()
+_attempts: dict[tuple[str, str], list[float]] = {}
+
+
+def reserve_attempt(request: Request, login: str):
+    """Локальный прототип с одним процессом. Учитываем и параллельные
+    проверки пароля, очищаем истёкшие записи и не доверяем X-Forwarded-For."""
+    key = (request.client.host if request.client else "", login.casefold())
+    with _login_guard:
+        now = monotonic()
+        for k, values in list(_attempts.items()):
+            if values[-1] <= now - LOGIN_WINDOW:
+                del _attempts[k]
+        current = [t for t in _attempts.get(key, []) if t > now - LOGIN_WINDOW]
+        if len(current) >= LOGIN_ATTEMPTS or len(_attempts) >= 4096:
+            problem(request, 429, "RATE_LIMITED", "Слишком много попыток входа")
+        _attempts[key] = [*current, now]
+    return key
+
+
 @router.post("/auth/login", operation_id="login", response_model=SessionResponse)
 def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     if request.headers.get("origin") != os.getenv("APP_ORIGIN", "http://127.0.0.1:5173"):
         problem(request, 403, "CSRF_INVALID", "Origin не разрешён")
+    key = reserve_attempt(request, payload.login)
     user = db.scalar(select(User).where(User.login == payload.login))
     try:
         valid = bool(user and user.active and PASSWORDS.verify(user.password_hash, payload.password))
@@ -217,6 +242,8 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
         valid = False
     if not valid:
         problem(request, 401, "UNAUTHENTICATED", "Неверный логин или пароль")
+    with _login_guard:
+        _attempts.pop(key, None)
     old = request.cookies.get(COOKIE)
     if old:
         db.execute(
@@ -369,10 +396,27 @@ def create_preview(
         )
         previous = Result.model_validate_json(base.result)
     try:
+        original = Inputs.model_validate_json(base.inputs)
         inputs = apply_changes(
-            Inputs.model_validate_json(base.inputs),
+            original,
             [change.model_dump(mode="json") for change in payload.changes],
         )
+        if previous:
+            previous_time = PreviewRequest.model_validate_json(base.request).as_of
+            if payload.as_of < previous_time and any(j.start < previous_time for j in previous.jobs):
+                raise ValueError("Время расчёта не может быть раньше сохранённой версии")
+            fixed = {j.order_id for j in previous.jobs if j.start < payload.as_of}
+            protected = {o.sku for o in original.orders if o.order_id in fixed}
+            for o in inputs.orders:
+                if o.order_id in fixed and not any(
+                    x.order_id == o.order_id and x.sku == o.sku for x in original.orders
+                ):
+                    raise ValueError("Нельзя менять позицию начатого заказа")
+            if [x for x in original.supplies if x.sku in protected] != [
+                x for x in inputs.supplies if x.sku in protected
+            ]:
+                raise ValueError("Для начатого выпуска нельзя менять исходные нормы и остатки комплектующих")
+        result = calculate(inputs, payload, previous)
     except ValueError as error:
         problem(
             request,
@@ -381,7 +425,6 @@ def create_preview(
             "Изменения не прошли проверку",
             [{"path": "/changes", "sheet": None, "row": None, "column": None, "message": str(error)}],
         )
-    result = calculate(inputs, payload, previous)
     now = utcnow()
     preview = PreviewEntity(
         id=str(uuid.uuid4()),
@@ -631,8 +674,10 @@ def export_plan(
             "Требуется ж",
             "Свои м",
             "Свои ж",
-            "Перевод м",
-            "Перевод ж",
+            "Получили м",
+            "Получили ж",
+            "Отдали м",
+            "Отдали ж",
             "Найм м",
             "Найм ж",
             "Не хватает м",
@@ -652,10 +697,26 @@ def export_plan(
                 item.own.women,
                 item.incoming.men,
                 item.incoming.women,
+                item.outgoing.men,
+                item.outgoing.women,
                 item.hired.men,
                 item.hired.women,
                 item.missing.men,
                 item.missing.women,
+            ]
+        )
+    staff.append([])
+    staff.append(["Переводы из участка", "Куда", "Начало", "Окончание", "Мужчины", "Женщины"])
+    sources = {team.team_id: team.area for team in plan.inputs.teams}
+    for transfer in plan.result.transfers:
+        staff.append(
+            [
+                sources.get(transfer.from_team, transfer.from_team),
+                transfer.to_area,
+                transfer.start.isoformat(),
+                transfer.end.isoformat(),
+                transfer.people.men,
+                transfer.people.women,
             ]
         )
     staff.append([])
@@ -751,7 +812,11 @@ def create_app():
         detail = error.detail
         if isinstance(detail, dict) and "error" in detail:
             detail["error"]["request_id"] = getattr(request.state, "request_id", "")
-            return JSONResponse(status_code=error.status_code, content=detail)
+            return JSONResponse(
+                status_code=error.status_code,
+                content=detail,
+                headers={"Retry-After": str(LOGIN_WINDOW)} if error.status_code == 429 else None,
+            )
         return JSONResponse(
             status_code=error.status_code,
             content={

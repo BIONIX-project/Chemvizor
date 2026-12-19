@@ -41,6 +41,7 @@ class Sku(Model):
 
 
 class Order(Model):
+    rate_cap: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     order_id: Id
     sku: Id
     customer: str
@@ -83,6 +84,8 @@ class Outage(Model):
 
 
 class Absence(Model):
+    hire_men_cap: Nonnegative | None = None
+    hire_women_cap: Nonnegative | None = None
     team_id: Id
     date: date
     absent_men: Nonnegative
@@ -95,6 +98,10 @@ class Supply(Model):
     available_pcs: Nonnegative | None
     per_unit: Positive
     ready_at: AwareDatetime | None
+    press_sku: Id | None = None
+    prep_per_hour: Positive | None = None
+    prep_men: Nonnegative = 0
+    prep_women: Nonnegative = 0
 
 
 class Lock(Model):

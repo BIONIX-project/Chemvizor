@@ -128,10 +128,6 @@
     min-height: 30px;
     padding-block: 0;
   }
-  .layout .demoInfo summary {
-    background: none;
-    border: none;
-  }
   .layout #workspace section[data-page] {
     padding-top: 12px;
   }
@@ -638,9 +634,6 @@ body:has(.paneGrip:active) {
   }
   .layout > aside header .asOf {
     font-size: var(--text-small);
-  }
-  .layout > aside header .demoInfo summary {
-    padding-inline: 0;
   }
   .layout .orderFrame [data-page="orders"] > .scroll {
     min-height: 0;
@@ -1227,3 +1220,19 @@ body:has(.paneGrip:active) {
  .graphHistory .MuiDialog-paper {padding:12px;margin:10px;width:calc(100% - 20px)}
  .graphSteps time {display:none}
 }
+
+.workFeedback {
+  display:flex;
+  align-items:center;
+  gap: 4px 14px;
+  flex-wrap:wrap;
+  padding: 6px 0;
+  border-bottom:1px solid var(--line);
+  font-size:var(--text-small);
+}
+.workFeedback .link {text-decoration:underline;text-underline-offset:3px}
+
+.monthlyView {min-width:0;margin:16px 0}
+.monthlyView p {color:var(--muted);margin:8px 0}
+.monthlyView .actions {flex-wrap:wrap;margin-bottom:10px}
+.monthlyView .scroll {max-height:48vh;overflow:auto}

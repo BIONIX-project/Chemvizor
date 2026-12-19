@@ -178,7 +178,14 @@ export function OrderInspector({
                 >
                   <span>
                     <strong>{j.machine_id}</strong>
-                    <span>{fmt(j.qty)} шт.</span>
+                    <span>
+                      {fmt(j.qty)}{" "}
+                      {j.operation === "press"
+                        ? "табл."
+                        : j.operation === "prep"
+                          ? "кор."
+                          : "шт."}
+                    </span>
                   </span>
                   <small>
                     {date(j.start)} · {j.start.slice(11, 19)}–

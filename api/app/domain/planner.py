@@ -17,8 +17,9 @@ from app.domain.models import (
     Staff,
     Transfer,
 )
+from app.domain.operations import changes_between, combine_hires, new_id, permitted_transfer, prepare
 
-RULES_VERSION = "1.2.0"
+RULES_VERSION = "1.3.0"
 ZONE = ZoneInfo("Europe/Volgograd")
 
 
@@ -70,6 +71,14 @@ def apply_changes(inputs: Inputs, operations: list[dict]) -> Inputs:
     teams = {t.team_id: t for t in result.teams}
     if any(item.sku not in sku_ids for item in [*result.stocks, *result.supplies]):
         raise ValueError("Неизвестный SKU в остатках или комплектующих")
+    for item in result.supplies:
+        if item.press_sku and (
+            item.kind != "tablet"
+            or not any(x.sku == item.press_sku and x.area == "Пресс таблеток" for x in result.skus)
+        ):
+            raise ValueError("Выберите полуфабрикат из справочника пресса")
+        if item.prep_per_hour and (item.kind != "box" or not item.prep_men + item.prep_women):
+            raise ValueError("Для подготовки коробок укажите состав бригады")
     for item in result.absences:
         team = teams.get(item.team_id)
         if not team or item.absent_men > team.men or item.absent_women > team.women:
@@ -95,9 +104,21 @@ def job_labels(result: Result) -> dict[str, str]:
 
 def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None = None) -> Result:
     sku_by_id = {sku.sku: sku for sku in inputs.skus}
+    # Сохранённые интервалы до среза нельзя переписать новым расчётом.
+    cutoff = request.as_of.astimezone(ZONE)
+    frozen = [j for j in previous.jobs if j.start < cutoff] if previous else []
+    fixed_ids = {j.order_id for j in frozen}
+    if not fixed_ids.issubset({o.order_id for o in inputs.orders if not o.cancelled}):
+        raise ValueError("Начатый заказ нельзя отменить целиком. Уменьшите остаток до фактического выпуска.")
+    for j in frozen:
+        if not request.start_date <= j.start.date() < request.start_date + timedelta(days=request.days):
+            raise ValueError("Сохраните начатые задания в пределах периода расчёта")
+        if any(x.machine_id == j.machine_id and x.start < j.end and x.end > j.start for x in inputs.outages):
+            raise ValueError(f"{j.order_id} уже начат. Уточните фактический интервал простоя")
     orders = sorted(
         (order for order in inputs.orders if not order.cancelled),
         key=lambda order: (
+            order.order_id not in fixed_ids,
             {"network": 0, "wholesale": 1, "stock": 2}[order.priority],
             order.ship_date,
             not bool(order.truck_confirmed),
@@ -106,7 +127,7 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
     )
     stock_left = {stock.sku: stock.finished_pcs for stock in inputs.stocks}
     film_left = {stock.sku: stock.film_kg for stock in inputs.stocks}
-    jobs: list[Job] = []
+    jobs: list[Job] = list(frozen)
     needs: list[Need] = []
     conflicts: list[Conflict] = []
     staff: list[Staff] = []
@@ -114,10 +135,13 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
 
     supply_left = {(s.sku, s.kind): s.available_pcs for s in inputs.supplies}
     earliest = {}
+    parts = {}
     pending = []
     machines = {m.machine_id for m in inputs.machines}
     for order in orders:
         sku = sku_by_id[order.sku]
+        if order.rate_cap is not None:
+            sku = sku.model_copy(update={"rate_per_min": min(sku.rate_per_min, Decimal(str(order.rate_cap)))})
         allocated = min(order.qty, stock_left.get(sku.sku, 0))
         stock_left[sku.sku] = stock_left.get(sku.sku, 0) - allocated
         produce = order.qty - allocated
@@ -184,6 +208,7 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
         ):
             shortage("DATA_MISSING", "Не указан состав биг-бэга", "Заполните комментарий к заказу")
             remaining = 0
+        build = []
         for kind in sorted(required) if produce else []:
             item = supplies.get(kind)
             available = supply_left.get((sku.sku, kind))
@@ -205,6 +230,13 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                 continue
             if item.ready_at:
                 ready = max(ready, item.ready_at.astimezone(ZONE))
+            if (
+                available < produce * item.per_unit
+                and sku.area == "ЦФГП"
+                and ((kind == "tablet" and item.press_sku) or (kind == "box" and item.prep_per_hour))
+            ):
+                build.append((item, available))
+                continue
             if available < produce * item.per_unit:
                 shortage(
                     "PRESS_SHORTAGE" if kind == "tablet" else "MATERIAL_SHORTAGE",
@@ -213,10 +245,11 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                     produce * item.per_unit - available,
                 )
                 remaining = min(remaining, available // item.per_unit)
+        parts[order.order_id] = build
         earliest[order.order_id] = ready
         for kind, item in supplies.items():
             if item.available_pcs is not None:
-                supply_left[sku.sku, kind] -= remaining * item.per_unit
+                supply_left[sku.sku, kind] = max(0, supply_left[sku.sku, kind] - remaining * item.per_unit)
         if film_available is not None:
             film_left[sku.sku] = max(
                 Decimal(0), film_available - Decimal(remaining) * sku.film_g / Decimal(1000)
@@ -266,10 +299,29 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
     }
     capacities = {o.order_id: capacity for o, _, _, _, _, _, capacity, _ in pending}
     allowed = {o.order_id: candidates for o, _, _, _, _, _, _, candidates in pending}
-    rates = {o.order_id: sku_by_id[o.sku] for o in orders}
+    rates = {entry[0].order_id: entry[1] for entry in pending}
     budget = timedelta(minutes=inputs.settings.useful_min)
+    for job in frozen:
+        if job.operation == "production":
+            capacities[job.order_id] -= job.qty
+            if capacities[job.order_id] < 0 or job.machine_id not in allowed[job.order_id]:
+                raise ValueError(
+                    f"{job.order_id} уже начат. Правка уменьшает обеспеченный выпуск ниже начатого объёма"
+                )
     for lock in sorted(inputs.locks, key=lambda item: item.start):
         start, end = lock.start.astimezone(ZONE), lock.end.astimezone(ZONE)
+        if start < cutoff:
+            if any(
+                j.locked
+                and j.order_id == lock.order_id
+                and j.machine_id == lock.machine_id
+                and j.start == start
+                and j.end == end
+                and j.qty == lock.qty
+                for j in frozen
+            ):
+                continue
+            raise ValueError("Нельзя закрепить задание раньше времени расчёта")
         shift = "1" if start.hour < 16 else "2"
         begin = start.replace(hour=8 if shift == "1" else 16, minute=0, second=0, microsecond=0)
         occupied = [j for j in jobs if j.machine_id == lock.machine_id]
@@ -310,7 +362,7 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
             continue
         jobs.append(
             Job(
-                job_id=f"lock-{len(jobs) + 1}",
+                job_id=new_id(jobs, "lock"),
                 order_id=oid,
                 machine_id=lock.machine_id,
                 start=start,
@@ -325,12 +377,51 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
         capacities[oid] -= lock.qty
 
     for order, sku, allocated, produce, film_required, balance, capacity, candidates in pending:
+        build = parts[order.order_id]
+        if build and capacity:
+            dependencies, ready_at, failure = prepare(
+                order, sku, build, capacity, inputs, request, jobs, frozen
+            )
+            if failure:
+                if any(
+                    j.order_id == order.order_id and j.operation == "production" and j not in frozen
+                    for j in jobs
+                ):
+                    raise ValueError("Закрепление не обеспечено полуфабрикатом или упаковкой")
+                conflicts.append(failure)
+                capacities[order.order_id] = 0
+                capacity = sum(
+                    j.qty for j in frozen if j.order_id == order.order_id and j.operation == "production"
+                )
+            else:
+                jobs.extend(dependencies)
+                earliest[order.order_id] = max(earliest[order.order_id], ready_at)
+                if any(
+                    j.order_id == order.order_id
+                    and j.operation == "production"
+                    and j not in frozen
+                    and j.start < ready_at
+                    for j in jobs
+                ):
+                    raise ValueError("Фасовка закреплена раньше готовности материалов")
+        prep_days = {
+            j.start.date() + timedelta(days=1)
+            for j in jobs
+            if j.operation == "prep" and j.order_id == order.order_id
+        }
+        if prep_days and any(
+            j.order_id == order.order_id and j.operation == "production" and j.start.date() not in prep_days
+            for j in jobs
+        ):
+            raise ValueError("Закрепление фасовки должно следовать за днём подготовки коробок")
         remaining = capacities[order.order_id]
         scheduled = capacity - remaining
         for day_offset in range(request.days):
             day = request.start_date + timedelta(days=day_offset)
             if day > order.ship_date or not remaining:
                 break
+            if prep_days and day not in prep_days:
+                continue
             if "биг-бэг" in sku.name.lower() and day != order.ship_date:
                 continue
             for shift, start_hour in (("1", 8), ("2", 16)):
@@ -344,7 +435,7 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                         for x in [*occupied, *inputs.outages]
                         if x.machine_id == machine_id and x.start < until and x.end > begin
                     )
-                    cursor = max(begin, earliest[order.order_id])
+                    cursor = max(begin, cutoff, earliest[order.order_id])
                     # Последняя граница даёт окно после последнего простоя.
                     for left, right in [*blocks, (until, until)]:
                         if not remaining or free <= timedelta():
@@ -355,7 +446,7 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                             duration = timedelta(seconds=math.ceil(qty / sku.rate_per_min * 60))
                             jobs.append(
                                 Job(
-                                    job_id=f"job-{len(jobs) + 1}",
+                                    job_id=new_id(jobs, "job"),
                                     order_id=order.order_id,
                                     area=sku.area,
                                     machine_id=machine_id,
@@ -410,7 +501,13 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
     transfers: list[Transfer] = []
     areas = {(t.area, _shift_id(t.shift)): t for t in inputs.teams}
     active_shifts = {(j.area, j.shift, j.start.date()) for j in jobs}
-    active_shifts.update((area, shift, request.start_date) for area, shift in areas)
+    active_shifts.update(
+        (area, sh, d)
+        for d, sh in {(request.start_date, "1"), (request.start_date, "2")}
+        | {(d, s) for _, s, d in active_shifts}
+        for area, shift in areas
+        if sh == shift
+    )
     active_shifts.update(
         (t.area, _shift_id(t.shift), a.date)
         for t in inputs.teams
@@ -421,13 +518,20 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
     for day, shift in sorted({(d, sh) for _, sh, d in active_shifts}):
         begin = datetime.combine(day, datetime.min.time(), ZONE).replace(hour=8 if shift == "1" else 16)
         end = begin + timedelta(hours=8)
-        balance_limit = inputs.settings.hire_limit
+        # Десятичасовые выходы первой смены ещё заняты с 16:00 до 18:00.
+        balance_limit = max(
+            0,
+            inputs.settings.hire_limit
+            - sum(h.people.men + h.people.women for h in hires if h.start < begin < h.end),
+        )
+        caps = {}
         rows = []
         for area in sorted({a for a, sh, d in active_shifts if d == day and sh == shift}):
             team = areas.get((area, shift))
             absence = next(
                 (a for a in inputs.absences if team and a.team_id == team.team_id and a.date == day), team
             )
+            caps[area] = absence
             men = max(0, team.men - absence.absent_men) if team else 0
             women = max(0, team.women - absence.absent_women) if team else 0
             work = [j for j in jobs if j.area == area and j.shift == shift and j.start.date() == day]
@@ -438,6 +542,17 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                     if not j.start <= point < j.end:
                         continue
                     sku = rates[j.order_id]
+                    if j.operation != "production":
+                        part = next(
+                            x
+                            for x in inputs.supplies
+                            if x.sku == sku.sku and x.kind == ("tablet" if j.operation == "press" else "box")
+                        )
+                        if j.operation == "prep":
+                            need_m += part.prep_men
+                            need_w += part.prep_women
+                            continue
+                        sku = sku_by_id[part.press_sku]
                     rule = sku.crew_rule.split("(")[0]
                     male = re.search(r"(\d+)\s*м", rule)
                     female = re.search(r"(\d+)\s*ж", rule)
@@ -506,27 +621,7 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                     source = areas.get((donor.area, shift))
                     if not shortage or not source or donor is row:
                         continue
-                    light = row.area == "Пасты" or (
-                        row.area == "Полиэтилен"
-                        and all(
-                            j.machine_id in {"Ст4", "Дойпак"}
-                            for j in jobs
-                            if j.area == row.area and begin <= j.start < end
-                        )
-                    )
-                    if not (
-                        (
-                            donor.area == "Пресс таблеток"
-                            and sex == "men"
-                            and "любой" in source.transfer_rule.lower()
-                        )
-                        or (
-                            donor.area == "ЦФГП"
-                            and sex == "women"
-                            and light
-                            and row.area.lower() in source.transfer_rule.lower()
-                        )
-                    ):
+                    if not permitted_transfer(source, donor, row, sex, jobs, begin, end):
                         continue
                     spare = (
                         getattr(donor.own, sex) - getattr(donor.required, sex) - getattr(donor.outgoing, sex)
@@ -548,7 +643,8 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                         )
                     )
                     shortage -= count
-                hired = min(shortage, balance_limit)
+                cap = getattr(caps[row.area], f"hire_{sex}_cap", None)
+                hired = min(shortage, balance_limit, cap if cap is not None else shortage)
                 balance_limit -= hired
                 setattr(row.hired, sex, hired)
                 setattr(row.missing, sex, shortage - hired)
@@ -571,7 +667,7 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                         area=row.area,
                         order_id=None,
                         machine_id=None,
-                        message=f"{day:%d.%m}, смена {shift}. Превышен лимит найма",
+                        message=f"{day:%d.%m}, смена {shift}. Недостаточно доступных наёмников",
                         missing=row.missing.men + row.missing.women,
                         unit="people",
                         action="Перенесите менее приоритетное задание или измените состав смены",
@@ -585,7 +681,7 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
         jobs=jobs,
         staff=staff,
         transfers=transfers,
-        hires=hires,
+        hires=combine_hires(hires, jobs),
         conflicts=conflicts,
         diff=[],
     )
@@ -602,4 +698,5 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
             for key in sorted(old.keys() | current.keys())
             if old.get(key) != current.get(key)
         ]
+        result.diff.extend(changes_between(previous, result))
     return result
