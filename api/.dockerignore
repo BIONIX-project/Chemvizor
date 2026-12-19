@@ -1,0 +1,10 @@
+**
+!app/
+!app/**
+!migrations/
+!migrations/**
+!requirements.lock
+!alembic.ini
+**/__pycache__
+**/*.db*
+**/.env*
