@@ -962,7 +962,14 @@ function Work({ user }: { user: User }) {
       page === "schedule" ||
       (page === "orders" && c.order_id) ||
       (page === "staff" && c.unit === "people") ||
-      (page === "materials" && c.unit === "kg"),
+      (page === "materials" &&
+        (c.unit === "kg" ||
+          [
+            "MATERIAL_SHORTAGE",
+            "PREP_LATE",
+            "PRESS_SHORTAGE",
+            "DATA_MISSING",
+          ].includes(c.code))),
   );
   const sk = (o: Order) => i?.skus.find((s) => s.sku === o.sku);
   function jump(id: string) {
@@ -1395,6 +1402,22 @@ function Work({ user }: { user: User }) {
   ).length;
   const summary =
     conflicts.find((c) => c.severity === "blocking") ?? conflicts[0];
+  const hireTotal =
+    result?.hires.reduce((n, h) => n + h.people.men + h.people.women, 0) ?? 0;
+  const lastAbsence = [...changes]
+    .reverse()
+    .find((c) => c.op === "put_absence")?.value;
+  const absentTeam = i?.teams.find((t) => t.team_id === lastAbsence?.team_id);
+  const staffing =
+    lastAbsence &&
+    absentTeam &&
+    preview?.result.staff.find(
+      (t) =>
+        t.area === absentTeam.area &&
+        t.start.startsWith(lastAbsence.date) &&
+        t.shift.split(" ")[0] === absentTeam.shift.split(" ")[0],
+    );
+  const lastOrder = [...changes].reverse().find((c) => c.op === "put_order");
   const workingPage = page !== "history" && page !== "imports";
   const dayJobs =
     result?.jobs.filter(
@@ -1513,10 +1536,6 @@ function Work({ user }: { user: User }) {
               {actions("Простой")}
               {actions("Закрепление")}
               {actions("Невыход")}
-              <button onClick={() => modify()}>
-                <Plus />
-                Заказ
-              </button>
             </div>
           </details>
         </>
@@ -1742,6 +1761,12 @@ function Work({ user }: { user: User }) {
                   <div className="actions">
                     {write && (
                       <>
+                        {(page === "schedule" || page === "orders") && (
+                          <button onClick={() => modify()}>
+                            <Plus />
+                            Новый заказ
+                          </button>
+                        )}
                         <button
                           title="Параметры"
                           aria-label="Параметры"
@@ -1932,6 +1957,84 @@ function Work({ user }: { user: User }) {
                   </button>
                 </div>
               )}
+              {staffing && (page === "staff" || page === "schedule") && (
+                <div className="workFeedback" role="status">
+                  <strong>
+                    {staffing.area} · {date(staffing.start)} ·{" "}
+                    {time(staffing.start)}–{time(staffing.end)}
+                  </strong>
+                  <span>Выйдут {people(staffing.own)}</span>
+                  {!!(staffing.incoming.men + staffing.incoming.women) && (
+                    <span>Перевести {people(staffing.incoming)}</span>
+                  )}
+                  <strong>
+                    {staffing.hired.men + staffing.hired.women
+                      ? "Нанять " + people(staffing.hired)
+                      : "Наём не запланирован"}
+                  </strong>
+                  {!!(staffing.missing.men + staffing.missing.women) && (
+                    <strong>Не хватает {people(staffing.missing)}</strong>
+                  )}
+                </div>
+              )}
+              {workingPage &&
+                lastOrder &&
+                (page === "orders" || page === "schedule") && (
+                  <div className="workFeedback" role="status">
+                    <span>
+                      Заказ <strong>{lastOrder.value.order_id}</strong> ·{" "}
+                      {lastOrder.value.cancelled
+                        ? "отменён"
+                        : fmt(lastOrder.value.qty) + " шт."}{" "}
+                      · черновик{preview ? " рассчитан" : ""}. Чтобы оставить
+                      изменения, сохраните версию.
+                    </span>
+                    <button
+                      className="link"
+                      onClick={() => jump(lastOrder.value.order_id)}
+                    >
+                      Показать заказ
+                    </button>
+                  </div>
+                )}
+              {!blocked &&
+                result &&
+                (page === "schedule" ||
+                  page === "staff" ||
+                  page === "orders") &&
+                (hireTotal > 0 || result.transfers.length > 0) && (
+                  <div className="workFeedback" role="status">
+                    {hireTotal > 0 && (
+                      <>
+                        <strong>Требуется наём</strong>
+                        <span>
+                          За период · {hireTotal} чел.-смен. Заявка не
+                          отправлена.
+                        </span>
+                        <button
+                          className="link"
+                          onClick={() => {
+                            setStaffView("hire");
+                            if (page !== "staff") route("staff");
+                          }}
+                        >
+                          Открыть заявку
+                        </button>
+                      </>
+                    )}
+                    {result.transfers.length > 0 && (
+                      <button
+                        className="link"
+                        onClick={() => {
+                          setStaffView("transfer");
+                          if (page !== "staff") route("staff");
+                        }}
+                      >
+                        Предложенные переводы · {result.transfers.length}
+                      </button>
+                    )}
+                  </div>
+                )}
               {book?.warnings.map((w, j) => (
                 <p key={j} className="notice">
                   {describe(w)}
@@ -1939,15 +2042,15 @@ function Work({ user }: { user: User }) {
               ))}
               {base && !result && !blocked && page !== "imports" && (
                 <p className="notice">
-                  Не рассчитано.{" "}
+                  Данные загружены.{" "}
                   {viewer
                     ? "Ожидается сохранённая версия."
-                    : "Нажмите «Пересчитать», чтобы получить расписание."}
+                    : "Проверьте даты в параметрах и нажмите «Пересчитать». Чтобы добавить заказ вручную, откройте «Заказы» → «Новый заказ»."}
                 </p>
               )}
               {blocked && (
                 <div className="notice">
-                  После изменений нужен пересчёт.{" "}
+                  Изменения в черновике. Нажмите «Пересчитать».{" "}
                   {result
                     ? "Показаны предыдущие результаты."
                     : "Нет актуального результата."}
@@ -1955,6 +2058,13 @@ function Work({ user }: { user: User }) {
               )}
               {page === "imports" && (
                 <>
+                  {!books.length && !viewer && (
+                    <p>
+                      Начните с книги Excel со справочником позиций, заказами и
+                      штатом. После загрузки откройте «Заказы» и нажмите «Новый
+                      заказ» для ручного ввода.
+                    </p>
+                  )}
                   {!viewer && (
                     <label
                       className="drop"
@@ -2354,17 +2464,6 @@ function Work({ user }: { user: User }) {
                             </button>
                           ))}
                         </Segmented>
-                        {write && (
-                          <button
-                            className="link"
-                            title="Новый заказ"
-                            aria-label="Новый заказ"
-                            onClick={() => modify()}
-                          >
-                            <Plus />
-                            <span>Новый заказ</span>
-                          </button>
-                        )}
                       </div>
                       <div
                         className="orderFilters"
@@ -2588,7 +2687,7 @@ function Work({ user }: { user: User }) {
                           />
                         </div>
                         <div className="spacer" />
-                        {actions("Остатки")}
+                        {actions("Остатки", "Изменить остатки")}
                         {actions("Материалы", "Добавить тару или таблетки")}
                       </div>
                       <Grid
@@ -2695,7 +2794,9 @@ function Work({ user }: { user: User }) {
                               .map((t) => [
                                 t.area,
                                 <>
-                                  {t.shift.replace(/ \(.*$/, "")}
+                                  {/^\d$/.test(t.shift)
+                                    ? t.shift + " смена"
+                                    : t.shift.replace(/ \(.*$/, "")}
                                   <small>
                                     {time(t.start)}–{time(t.end)}
                                   </small>
@@ -2847,13 +2948,46 @@ function Work({ user }: { user: User }) {
                       order={order}
                       partial={result?.status === "partial"}
                       close={() => edit(undefined)}
-                      submit={(list, c, note) => {
+                      submit={(list, c, note, recalc) => {
                         edit(undefined);
                         if (note !== undefined) {
                           void run(() => save(note));
                           return;
                         }
                         change(list);
+                        const updated = list.find((x) => x.op === "put_order");
+                        if (updated) {
+                          pick(updated.value.order_id);
+                          find("");
+                          rank("");
+                          shipping("");
+                          status("");
+                          filter("");
+                          setOnlyLocked(false);
+                        }
+                        if (
+                          list.some(
+                            (x) =>
+                              x.op === "put_stock" || x.op === "put_supply",
+                          )
+                        )
+                          searchMaterials("");
+                        const absence = list.find(
+                          (x) => x.op === "put_absence",
+                        );
+                        if (absence) {
+                          move(Math.max(0, dates.indexOf(absence.value.date)));
+                          setStaffView("day");
+                        }
+                        if (recalc)
+                          void run(() =>
+                            calculate(
+                              book!,
+                              c ?? config,
+                              plan?.version ?? 0,
+                              mergeChanges(changes, list),
+                            ),
+                          );
                         if (c) {
                           setConfig(c);
                           move(0);

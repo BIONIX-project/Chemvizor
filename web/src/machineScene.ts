@@ -301,20 +301,21 @@ export function mountMachine(canvas: HTMLCanvasElement, code: SceneCode) {
       [1.28, 3.8, 0],
     ]);
   }
+  const labelX = 0.32, labelZ = 0.27;
   function carton(y: number, z: number) {
     const parcel = group(0, y, z);
     box(parcel, porcelain, 0, 0, 0, 1.31, 1.1, 1.28);
     box(parcel, ice, 0, 0.01, 0, 0.29, 1.11, 1.295);
     const label = new T.Group();
     parcel.add(label);
-    box(label, porcelain, 0.32, 0.56, 0.27, 0.39, 0.025, 0.47);
+    box(label, porcelain, labelX, 0.56, labelZ, 0.39, 0.025, 0.47);
     for (let i = 0; i < 6; i++)
       box(
         label,
         steel,
-        0.32,
+        labelX,
         0.579,
-        0.14 + i * 0.047,
+        labelZ + (i - 2.5) * 0.047,
         0.26,
         0.01,
         i % 2 ? 0.014 : 0.03,
@@ -346,6 +347,7 @@ export function mountMachine(canvas: HTMLCanvasElement, code: SceneCode) {
       return u * u * (3 - 2 * u);
     };
     const cycle = (t: number) => ((t + 0.4) % 3.6) / 3.6;
+    const contact = 0.77;
     const feed = (t: number) => ease(cycle(t) / 0.59);
     datum(5.35, 2.52, 4.35);
     // Профильная рама, продольные балки и регулируемые опоры.
@@ -395,7 +397,7 @@ export function mountMachine(canvas: HTMLCanvasElement, code: SceneCode) {
         const x = (i - 2.5 + feed(t)) * pitch;
         parcel.position.x = x;
         // После смены шага следующая копия коробки уже несёт этикетку.
-        label.visible = i >= 3 || (i === 2 && cycle(t) >= 0.775);
+        label.visible = i >= 3 || (i === 2 && cycle(t) >= contact);
       });
     }
     // Световой портал над лентой.
@@ -444,7 +446,7 @@ export function mountMachine(canvas: HTMLCanvasElement, code: SceneCode) {
       box(base, enamel, 0, y, -2.38, 8.08, 0.08, 0.08);
     // Два звена одинаковой длины. Локоть лежит на серединном перпендикуляре
     // между плечом и кистью. Захват остаётся параллельным крышке коробки.
-    const robotX = 0.85;
+    const robotX = pitch / 2 + labelX;
     cylinder(base, steel, robotX, 1.12, -1.46, 0.89, 0.34);
     cylinder(base, navy, robotX, 1.52, -1.46, 0.68, 0.5);
     cylinder(base, ink, robotX, 1.81, -1.46, 0.58, 0.12);
@@ -493,9 +495,9 @@ export function mountMachine(canvas: HTMLCanvasElement, code: SceneCode) {
           ease((u - 0.88) / 0.22) +
           1 -
           ease((u + 0.12) / 0.22);
-      const down = ease((u - 0.6) / 0.17) - ease((u - 0.8) / 0.16);
-      const dy = 1.6 - 0.513 * down,
-        dz = 1.21 + 1.18 * reach;
+      const down = ease((u - 0.6) / (contact - 0.6)) - ease((u - 0.8) / 0.16);
+      const dy = 1.6 - 0.5085 * down,
+        dz = 1.21 + (beltZ + labelZ + 0.25) * reach;
       const offset = Math.sqrt(length ** 2 / (dy * dy + dz * dz) - 0.25);
       elbow.position.set(
         robotX,

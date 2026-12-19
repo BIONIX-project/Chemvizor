@@ -137,7 +137,23 @@ def parse_workbook(content: bytes) -> tuple[Inputs, str]:
         if not sku_id:
             continue
         try:
-            if any(isinstance(item, str) and item.startswith("=") for item in row):
+            # Вычисляемые столбцы книги игнорируем, формулы не исполняем.
+            if any(
+                str(record.get(k)).startswith("=")
+                for k in [
+                    "Код_SKU",
+                    "Наименование_позиции",
+                    "Участок",
+                    "Основной_станок",
+                    "Дублирующие_станки",
+                    "Сканер_ЧЗ",
+                    "Шт_на_паллете",
+                    "Скорость_уп_мин",
+                    "Людей_всего",
+                    "Требование_по_полу",
+                    "Расход_пленки_г_шт",
+                ]
+            ):
                 raise ValueError("Формулы в источнике данных не принимаются")
             sku_id = str(sku_id).strip()
             if sku_id in sku_names:
@@ -200,14 +216,43 @@ def parse_workbook(content: bytes) -> tuple[Inputs, str]:
     orders, stocks, order_ids = [], {}, set()
     order_sheet = sheets["Заказы_и_остатки"]
     rows = order_sheet.iter_rows(values_only=True)
-    headers = [str(cell).strip() if cell is not None else "" for cell in next(rows)]
-    for row_num, row in enumerate(rows, 2):
+    for header_index, header in enumerate(rows, 1):
+        if "ID_Заказа" in header:
+            break
+    else:
+        raise ImportFailure(
+            [
+                {
+                    "path": "/file",
+                    "sheet": order_sheet.title,
+                    "row": None,
+                    "column": None,
+                    "message": "Не найден заголовок ID_Заказа",
+                }
+            ]
+        )
+    headers = [str(cell).strip() if cell is not None else "" for cell in header]
+    for row_num, row in enumerate(rows, header_index + 1):
         record = dict(zip(headers, row))
         order_id = record.get("ID_Заказа")
-        if not order_id:
+        if not order_id or order_id == "ИТОГО":
             continue
         try:
-            if any(isinstance(item, str) and item.startswith("=") for item in row):
+            # Вычисляемые столбцы книги игнорируем, формулы не исполняем.
+            if any(
+                str(record.get(k)).startswith("=")
+                for k in [
+                    "ID_Заказа",
+                    "Дата_отгрузки",
+                    "Клиент",
+                    "Приоритет",
+                    "Код_SKU",
+                    "Заказ_шт",
+                    "Остаток_ГП_шт",
+                    "Остаток_пленки_кг",
+                    "Комментарий_сценария",
+                ]
+            ):
                 raise ValueError("Формулы в строке заказа не принимаются")
             order_id, sku_id = str(order_id).strip(), str(record.get("Код_SKU") or "").strip()
             if order_id in order_ids:
@@ -262,15 +307,53 @@ def parse_workbook(content: bytes) -> tuple[Inputs, str]:
     teams = []
     team_sheet = sheets["Штат_и_ограничения"]
     rows = team_sheet.iter_rows(values_only=True)
-    headers = [str(cell).strip() if cell is not None else "" for cell in next(rows)]
-    for row_num, row in enumerate(rows, 2):
+    for header_index, header in enumerate(rows, 1):
+        if "Участок" in header:
+            break
+    else:
+        raise ImportFailure(
+            [
+                {
+                    "path": "/file",
+                    "sheet": team_sheet.title,
+                    "row": None,
+                    "column": None,
+                    "message": "Не найден заголовок Участок",
+                }
+            ]
+        )
+    headers = [str(cell).strip() if cell is not None else "" for cell in header]
+    for row_num, row in enumerate(rows, header_index + 1):
         record = dict(zip(headers, row))
         area_name = record.get("Участок")
-        if not area_name:
+        if not area_name or (record.get("Штат_муж") is None and record.get("Штат_жен") is None):
+            continue
+        if str(area_name).upper().startswith("ИТОГО"):
             continue
         area_label = str(area_name)
         area = _area(area_label)
         men, women = int(_number(record.get("Штат_муж"))), int(_number(record.get("Штат_жен")))
+        for field in ("Штат_муж", "Штат_жен", "Отсутствуют_муж", "Отсутствуют_жен"):
+            if str(record.get(field)).startswith("="):
+                warnings.append(
+                    {
+                        "path": "/file",
+                        "sheet": team_sheet.title,
+                        "row": row_num,
+                        "column": get_column_letter(headers.index(field) + 1),
+                        "message": "Введите число вместо формулы",
+                    }
+                )
+        if _number(record.get("Отсутствуют_муж")) > men or _number(record.get("Отсутствуют_жен")) > women:
+            warnings.append(
+                {
+                    "path": "/file",
+                    "sheet": team_sheet.title,
+                    "row": row_num,
+                    "column": None,
+                    "message": "Число отсутствующих больше штата",
+                }
+            )
         team_id = f"team-{area}-{row_num}"
         teams.append(
             {
@@ -284,6 +367,17 @@ def parse_workbook(content: bytes) -> tuple[Inputs, str]:
                 "transfer_rule": str(record.get("Куда_можно_перебрасывать") or ""),
             }
         )
+    for sheet, records in ((sku_sheet, skus), (order_sheet, orders), (team_sheet, teams)):
+        if not records:
+            warnings.append(
+                {
+                    "path": "/file",
+                    "sheet": sheet.title,
+                    "row": None,
+                    "column": None,
+                    "message": "Не найдено строк данных. Проверьте заголовки и заполнение листа",
+                }
+            )
     payload = {
         "skus": skus,
         "orders": orders,

@@ -72,7 +72,7 @@ test("масштаб рабочего места и клавиатура", async
       viewport: { width: Math.floor(width / scale), height: 720 },
       deviceScaleFactor: scale,
     });
-    await page.goto("http://127.0.0.1:5173/");
+    await page.goto("http://127.0.0.1:5177/");
     for (const name of [
       "План производства",
       "Заказы",
@@ -117,6 +117,7 @@ test("Переход из замечания к заказу и контекст
   await expect(page.locator("tbody")).toContainText("ORD-110");
   for (const name of ["Персонал", "Материалы"]) {
     await page.getByRole("button", { name, exact: true }).click();
-    await expect(issue).toHaveCount(0);
+    if (name === "Персонал") await expect(issue).toHaveCount(0);
+    else await expect(issue).toContainText("ORD-110");
   }
 });

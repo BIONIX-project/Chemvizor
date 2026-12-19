@@ -41,7 +41,12 @@ export function Editor({
   config: Config;
   date: string;
   close: () => void;
-  submit: (changes: Change[], c?: Config, note?: string) => void;
+  submit: (
+    changes: Change[],
+    c?: Config,
+    note?: string,
+    recalc?: boolean,
+  ) => void;
   partial: boolean;
 }) {
   const [sku, setSku] = useState(order?.sku ?? i.skus[0].sku);
@@ -56,7 +61,11 @@ export function Editor({
   const product = (
     <label>
       Позиция
-      <select aria-label="Позиция" value={sku} onChange={(e) => setSku(e.target.value)}>
+      <select
+        aria-label="Позиция"
+        value={sku}
+        onChange={(e) => setSku(e.target.value)}
+      >
         {i.skus.map((s) => (
           <option key={s.sku} value={s.sku}>
             {s.sku} · {s.name}
@@ -100,6 +109,9 @@ export function Editor({
         className="editor"
         onSubmit={(e) => {
           e.preventDefault();
+          const recalc =
+            (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
+            "recalc";
           const f = new FormData(e.currentTarget);
           const v = (k: string) => String(f.get(k) ?? "").trim();
           const num = (k: string) => Number(v(k).replace(",", "."));
@@ -125,6 +137,10 @@ export function Editor({
           if (mode === "Заказ") {
             if (!v("id") || !v("customer"))
               return setError("Заполните ID и клиента");
+            if (!v("id") || !v("customer"))
+              return setError(
+                "Введите номер заказа и клиента без пустых значений.",
+              );
             if (!order && i.orders.some((o) => o.order_id === v("id")))
               return setError("ID уже существует. Откройте заказ в таблице.");
             changes.push({
@@ -203,11 +219,14 @@ export function Editor({
                 },
               ],
               { start: v("date"), days: num("days"), asOf: v("asof") },
+              undefined,
+              recalc,
             );
           submit(
             changes,
             undefined,
             mode === "Сохранить версию" ? v("note") : undefined,
+            recalc,
           );
         }}
       >
@@ -231,6 +250,7 @@ export function Editor({
                 <input
                   required
                   maxLength={80}
+                  placeholder="Например, ORD-116"
                   name="id"
                   readOnly={!!order}
                   defaultValue={order?.order_id}
@@ -391,13 +411,20 @@ export function Editor({
               <input
                 type="date"
                 required
+                min={config.start}
+                max={new Date(
+                  Date.parse(config.start) + (config.days - 1) * 86400000,
+                )
+                  .toISOString()
+                  .slice(0, 10)}
                 value={day}
                 onChange={(e) => setDay(e.target.value)}
               />
             </label>
             <p>
               Штат {t.men} м / {t.women} ж. Укажите итоговое число
-              отсутствующих.
+              отсутствующих. Если людей не хватит, после пересчёта появится
+              заявка на наём или предложение перевода.
             </p>
             <div className="pair" key={team + day}>
               <label>
@@ -558,12 +585,20 @@ export function Editor({
           <button type="button" onClick={close}>
             Отмена
           </button>
-          <button className="primary">
-            {mode === "Сохранить версию" ? "Сохранить" : "Применить"}
-          </button>
+          {mode === "Сохранить версию" ? (
+            <button className="primary">Сохранить</button>
+          ) : (
+            <>
+              <button title="Оставить изменения в черновике без расчёта">
+                Применить
+              </button>
+              <button className="primary" value="recalc">
+                Применить и пересчитать
+              </button>
+            </>
+          )}
         </div>
       </form>
     </Dialog>
   );
 }
-

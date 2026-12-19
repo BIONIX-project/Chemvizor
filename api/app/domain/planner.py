@@ -2,7 +2,6 @@ import math
 import re
 from datetime import datetime, timedelta
 from decimal import ROUND_FLOOR, Decimal
-from itertools import pairwise
 from zoneinfo import ZoneInfo
 
 from app.domain.models import (
@@ -16,9 +15,10 @@ from app.domain.models import (
     PreviewRequest,
     Result,
     Staff,
+    Transfer,
 )
 
-RULES_VERSION = "1.1.0"
+RULES_VERSION = "1.2.0"
 ZONE = ZoneInfo("Europe/Volgograd")
 
 
@@ -112,6 +112,8 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
     staff: list[Staff] = []
     hires: list[Hire] = []
 
+    supply_left = {(s.sku, s.kind): s.available_pcs for s in inputs.supplies}
+    earliest = {}
     pending = []
     machines = {m.machine_id for m in inputs.machines}
     for order in orders:
@@ -129,10 +131,6 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                 int((film_available * Decimal(1000) / sku.film_g).to_integral_value(rounding=ROUND_FLOOR)),
             )
         )
-        if film_available is not None:
-            film_left[sku.sku] = max(
-                Decimal(0), film_available - Decimal(film_capacity) * sku.film_g / Decimal(1000)
-            )
         if film_capacity < produce:
             conflicts.append(
                 Conflict(
@@ -147,22 +145,82 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                     action="Пополнить запас плёнки",
                 )
             )
-        if sku.area in {"ЦФГП", "Картон и СТМ", "Пресс таблеток"} or sku.film_g == 0:
+        # Списание всех компонентов ограничено размером одной и той же партии.
+        remaining = film_capacity
+        ready = datetime.combine(request.start_date, datetime.min.time(), ZONE)
+        supplies = {s.kind: s for s in inputs.supplies if s.sku == sku.sku}
+        required = set(supplies)
+        if sku.area == "ЦФГП":
+            required.add("tablet")
+            if "картон" in sku.name.lower() or "короб" in sku.name.lower():
+                required.add("box")
+        if sku.area == "Пасты":
+            required.update(("jar", "lid"))
+
+        def shortage(
+            code: str, message: str, action: str, missing: int | None = None, *, order=order, sku=sku
+        ):
             conflicts.append(
                 Conflict(
-                    code="DATA_MISSING",
+                    code=code,
                     severity="blocking",
                     order_id=order.order_id,
                     machine_id=None,
                     area=sku.area,
-                    message="Не подтверждены технологические зависимости и расходные нормы",
-                    missing=None,
-                    unit=None,
-                    action="Проверить подготовку, комплектность и нормы",
+                    message=message,
+                    missing=missing,
+                    unit="pcs" if missing is not None else None,
+                    action=action,
                 )
             )
 
-        remaining = film_capacity
+        if produce and film_available is None and sku.film_g:
+            shortage("DATA_MISSING", "Не указан остаток плёнки", "Введите остаток в разделе «Материалы»")
+            remaining = 0
+        if (
+            produce
+            and "биг-бэг" in sku.name.lower()
+            and (not order.comment.strip() or "согласовать состав" in order.comment.lower())
+        ):
+            shortage("DATA_MISSING", "Не указан состав биг-бэга", "Заполните комментарий к заказу")
+            remaining = 0
+        for kind in sorted(required) if produce else []:
+            item = supplies.get(kind)
+            available = supply_left.get((sku.sku, kind))
+            label = {"jar": "банки", "lid": "крышки", "tablet": "таблетки", "box": "коробки"}[kind]
+            if not item or available is None:
+                code = (
+                    "PRESS_SHORTAGE"
+                    if kind == "tablet"
+                    else "PREP_LATE"
+                    if kind == "box" and sku.area == "ЦФГП"
+                    else "DATA_MISSING"
+                )
+                shortage(
+                    code,
+                    f"Не подтверждены {label}",
+                    f"Укажите остаток и расход для {sku.sku} в разделе «Материалы»",
+                )
+                remaining = 0
+                continue
+            if item.ready_at:
+                ready = max(ready, item.ready_at.astimezone(ZONE))
+            if available < produce * item.per_unit:
+                shortage(
+                    "PRESS_SHORTAGE" if kind == "tablet" else "MATERIAL_SHORTAGE",
+                    f"Недостаточно материала ({label})",
+                    "Пополните запас или уменьшите партию",
+                    produce * item.per_unit - available,
+                )
+                remaining = min(remaining, available // item.per_unit)
+        earliest[order.order_id] = ready
+        for kind, item in supplies.items():
+            if item.available_pcs is not None:
+                supply_left[sku.sku, kind] -= remaining * item.per_unit
+        if film_available is not None:
+            film_left[sku.sku] = max(
+                Decimal(0), film_available - Decimal(remaining) * sku.film_g / Decimal(1000)
+            )
         candidates = [sku.primary, *sku.alternatives]
         if sku.requires_scan:
             candidates = [
@@ -221,6 +279,11 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
         oid = lock.order_id
         if (
             lock.machine_id not in allowed.get(oid, [])
+            or start < earliest[oid]
+            or (
+                "биг-бэг" in rates[oid].name.lower()
+                and start.date() != next(o.ship_date for o in orders if o.order_id == oid)
+            )
             or not request.start_date <= start.date() <= limits[oid]
             or not begin <= start < end <= begin + timedelta(hours=8)
             or lock.qty > capacities[oid]
@@ -264,12 +327,14 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
     for order, sku, allocated, produce, film_required, balance, capacity, candidates in pending:
         remaining = capacities[order.order_id]
         scheduled = capacity - remaining
-        for machine_id in candidates:
-            for day_offset in range(request.days):
-                day = request.start_date + timedelta(days=day_offset)
-                if day > order.ship_date or not remaining:
-                    break
-                for shift, start_hour in (("1", 8), ("2", 16)):
+        for day_offset in range(request.days):
+            day = request.start_date + timedelta(days=day_offset)
+            if day > order.ship_date or not remaining:
+                break
+            if "биг-бэг" in sku.name.lower() and day != order.ship_date:
+                continue
+            for shift, start_hour in (("1", 8), ("2", 16)):
+                for machine_id in candidates:
                     begin = datetime.combine(day, datetime.min.time(), ZONE).replace(hour=start_hour)
                     until = begin + timedelta(hours=8)
                     occupied = [j for j in jobs if j.machine_id == machine_id and begin <= j.start < until]
@@ -279,7 +344,7 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                         for x in [*occupied, *inputs.outages]
                         if x.machine_id == machine_id and x.start < until and x.end > begin
                     )
-                    cursor = begin
+                    cursor = max(begin, earliest[order.order_id])
                     # Последняя граница даёт окно после последнего простоя.
                     for left, right in [*blocks, (until, until)]:
                         if not remaining or free <= timedelta():
@@ -340,150 +405,186 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
             )
         )
 
-    for team in inputs.teams:
-        team_jobs = [job for job in jobs if job.area == team.area and job.shift == _shift_id(team.shift)]
-        dates = sorted({job.start.date() for job in team_jobs})
-        shift_hour = 16 if _shift_id(team.shift) == "2" else 8
-        hire_count = 0
-        if not dates:
-            day = request.start_date
-            shift_start = datetime.combine(day, datetime.min.time(), ZONE).replace(hour=shift_hour)
-            absence = next((a for a in inputs.absences if a.team_id == team.team_id and a.date == day), None)
-            absent_men = absence.absent_men if absence else team.absent_men
-            absent_women = absence.absent_women if absence else team.absent_women
-            absence_time = shift_start.replace(hour=15, minute=45)
-            if absence and request.as_of >= absence_time:
-                absent_men = max(absent_men, absence.absent_men)
-                absent_women = max(absent_women, absence.absent_women)
-            staff.append(
+    # Считаем одновременную нагрузку между границами заданий. Наём
+    # резервируется один раз на смену по пику, а не заново на каждый интервал.
+    transfers: list[Transfer] = []
+    areas = {(t.area, _shift_id(t.shift)): t for t in inputs.teams}
+    active_shifts = {(j.area, j.shift, j.start.date()) for j in jobs}
+    active_shifts.update((area, shift, request.start_date) for area, shift in areas)
+    active_shifts.update(
+        (t.area, _shift_id(t.shift), a.date)
+        for t in inputs.teams
+        for a in inputs.absences
+        if a.team_id == t.team_id
+        and request.start_date <= a.date < request.start_date + timedelta(days=request.days)
+    )
+    for day, shift in sorted({(d, sh) for _, sh, d in active_shifts}):
+        begin = datetime.combine(day, datetime.min.time(), ZONE).replace(hour=8 if shift == "1" else 16)
+        end = begin + timedelta(hours=8)
+        balance_limit = inputs.settings.hire_limit
+        rows = []
+        for area in sorted({a for a, sh, d in active_shifts if d == day and sh == shift}):
+            team = areas.get((area, shift))
+            absence = next(
+                (a for a in inputs.absences if team and a.team_id == team.team_id and a.date == day), team
+            )
+            men = max(0, team.men - absence.absent_men) if team else 0
+            women = max(0, team.women - absence.absent_women) if team else 0
+            work = [j for j in jobs if j.area == area and j.shift == shift and j.start.date() == day]
+            peak_m = peak_w = 0
+            for point in {j.start for j in work}:
+                need_m = need_w = flexible = 0
+                for j in work:
+                    if not j.start <= point < j.end:
+                        continue
+                    sku = rates[j.order_id]
+                    rule = sku.crew_rule.split("(")[0]
+                    male = re.search(r"(\d+)\s*м", rule)
+                    female = re.search(r"(\d+)\s*ж", rule)
+                    if not male and not female:
+                        conflicts.append(
+                            Conflict(
+                                code="DATA_MISSING",
+                                severity="blocking",
+                                area=area,
+                                order_id=j.order_id,
+                                machine_id=j.machine_id,
+                                message="Не указан состав бригады",
+                                missing=None,
+                                unit=None,
+                                action="Уточнить норматив",
+                            )
+                        )
+                    need_m += int(male[1]) if male else 0
+                    need_w += int(female[1]) if female else 0
+                    flexible += int("или" in sku.crew_rule and j.machine_id == "Ст4")
+                substitute = min(flexible, max(0, need_w - women), max(0, men - need_m))
+                need_m += substitute
+                need_w -= substitute
+                if area == "Полиэтилен":
+                    if men > need_m or women <= need_w:
+                        need_m += 1
+                    else:
+                        need_w += 1
+                peak_m, peak_w = max(peak_m, need_m), max(peak_w, need_w)
+            rows.append(
                 Staff(
-                    area=team.area,
-                    shift=team.shift,
-                    start=shift_start,
-                    end=shift_start + timedelta(hours=8),
-                    required=People(men=0, women=0),
-                    own=People(men=max(0, team.men - absent_men), women=max(0, team.women - absent_women)),
+                    area=area,
+                    shift=shift,
+                    start=begin,
+                    end=end,
+                    required=People(men=peak_m, women=peak_w),
+                    own=People(men=men, women=women),
                     incoming=People(men=0, women=0),
                     outgoing=People(men=0, women=0),
                     hired=People(men=0, women=0),
                     missing=People(men=0, women=0),
                 )
             )
-            continue
-        for day in dates:
-            shift_start = datetime.combine(day, datetime.min.time(), ZONE).replace(hour=shift_hour)
-            shift_end = shift_start + timedelta(hours=8)
-            checkpoints = {shift_start, shift_end}
-            for job in team_jobs:
-                if job.start.date() == day:
-                    checkpoints.update((max(shift_start, job.start), min(shift_end, job.end)))
-            if any(a.team_id == team.team_id and a.date == day for a in inputs.absences):
-                absence_at = datetime.combine(day, datetime.min.time(), ZONE).replace(hour=15, minute=45)
-                if shift_start < absence_at < shift_end:
-                    checkpoints.add(absence_at)
-            for begin, end in pairwise(sorted(checkpoints)):
-                active = [
-                    job
-                    for job in team_jobs
-                    if job.start < end and job.end > begin and job.start.date() == day
-                ]
-                if not active:
-                    continue
-                required_men = required_women = 0
-                for job in active:
-                    sku = sku_by_id[next(order.sku for order in orders if order.order_id == job.order_id)]
-                    men_match = re.search(r"(\d+)\s*м", sku.crew_rule)
-                    women_match = re.search(r"(\d+)\s*ж", sku.crew_rule)
-                    if men_match:
-                        required_men += int(men_match.group(1))
-                    if women_match:
-                        required_women += int(women_match.group(1))
-                    if not men_match and not women_match:
-                        conflicts.append(
-                            Conflict(
-                                code="DATA_MISSING",
-                                severity="blocking",
-                                order_id=job.order_id,
-                                machine_id=job.machine_id,
-                                area=team.area,
-                                message="Неизвестен состав бригады",
-                                missing=None,
-                                unit=None,
-                                action="Уточнить технологическое требование",
-                            )
-                        )
-                wrapper = 1 if team.area == "Полиэтилен" else 0
-                absence = next(
-                    (a for a in inputs.absences if a.team_id == team.team_id and a.date == day), None
-                )
-                absent_men = absence.absent_men if absence else team.absent_men
-                absent_women = absence.absent_women if absence else team.absent_women
-                absence_time = datetime.combine(day, datetime.min.time(), ZONE).replace(hour=15, minute=45)
-                if absence and begin < absence_time < end and request.as_of >= absence_time:
-                    absent_men = max(absent_men, absence.absent_men)
-                    absent_women = max(absent_women, absence.absent_women)
-                own_men = max(0, team.men - absent_men)
-                own_women = max(0, team.women - absent_women)
-                shortage_men = max(0, required_men - own_men)
-                shortage_women = max(0, required_women - own_women)
-                remaining_hires = max(0, inputs.settings.hire_limit - hire_count)
-                wrapper_men = min(wrapper, max(0, own_men - required_men))
-                wrapper_women = min(wrapper - wrapper_men, max(0, own_women - required_women))
-                wrapper_shortage = wrapper - wrapper_men - wrapper_women
-                hired_men = min(shortage_men, remaining_hires)
-                remaining_hires -= hired_men
-                hire_wrapper = min(wrapper_shortage, remaining_hires)
-                remaining_hires -= hire_wrapper
-                hired_men += hire_wrapper
-                hired_women = min(shortage_women, remaining_hires)
-                hire_count += hired_men + hired_women
-                missing_men = max(0, shortage_men - hired_men)
-                missing_women = max(0, shortage_women - hired_women)
-                staff.append(
-                    Staff(
-                        area=team.area,
-                        shift=team.shift,
-                        start=begin,
-                        end=end,
-                        required=People(men=required_men + wrapper, women=required_women),
-                        own=People(men=own_men, women=own_women),
-                        incoming=People(men=0, women=0),
-                        outgoing=People(men=0, women=0),
-                        hired=People(men=hired_men, women=hired_women),
-                        missing=People(men=missing_men, women=missing_women),
+        # Резервируем донору его максимум на всю смену. Переводы за пределы
+        # явно указанной смены бригады не допускаются.
+        for row in rows:
+            if (row.area, shift) not in areas:
+                row.missing = row.required.model_copy()
+                conflicts.append(
+                    Conflict(
+                        code="STAFF_SHORTAGE",
+                        severity="blocking",
+                        area=row.area,
+                        order_id=None,
+                        machine_id=None,
+                        message=f"{day:%d.%m}, смена {shift}. Нет данных о штате",
+                        missing=row.required.men + row.required.women,
+                        unit="people",
+                        action="Подтвердите состав смены или перенесите задание",
                     )
                 )
-                if hired_men + hired_women:
-                    hires.append(
-                        Hire(
-                            area=team.area,
+                continue
+            for sex in ("men", "women"):
+                shortage = max(0, getattr(row.required, sex) - getattr(row.own, sex))
+                for donor in rows:
+                    source = areas.get((donor.area, shift))
+                    if not shortage or not source or donor is row:
+                        continue
+                    light = row.area == "Пасты" or (
+                        row.area == "Полиэтилен"
+                        and all(
+                            j.machine_id in {"Ст4", "Дойпак"}
+                            for j in jobs
+                            if j.area == row.area and begin <= j.start < end
+                        )
+                    )
+                    if not (
+                        (
+                            donor.area == "Пресс таблеток"
+                            and sex == "men"
+                            and "любой" in source.transfer_rule.lower()
+                        )
+                        or (
+                            donor.area == "ЦФГП"
+                            and sex == "women"
+                            and light
+                            and row.area.lower() in source.transfer_rule.lower()
+                        )
+                    ):
+                        continue
+                    spare = (
+                        getattr(donor.own, sex) - getattr(donor.required, sex) - getattr(donor.outgoing, sex)
+                    )
+                    count = min(shortage, spare)
+                    if count <= 0:
+                        continue
+                    setattr(donor.outgoing, sex, getattr(donor.outgoing, sex) + count)
+                    setattr(row.incoming, sex, getattr(row.incoming, sex) + count)
+                    transfers.append(
+                        Transfer(
+                            from_team=source.team_id,
+                            to_area=row.area,
                             start=begin,
                             end=end,
-                            hours=8,
-                            people=People(men=hired_men, women=hired_women),
+                            people=People(
+                                men=count if sex == "men" else 0, women=count if sex == "women" else 0
+                            ),
                         )
                     )
-                if missing_men + missing_women:
-                    conflicts.append(
-                        Conflict(
-                            code="STAFF_SHORTAGE",
-                            severity="blocking",
-                            order_id=None,
-                            machine_id=None,
-                            area=team.area,
-                            message="Недостаточно работников после разрешённого найма",
-                            missing=float(missing_men + missing_women),
-                            unit="people",
-                            action="Перенести часть заказа",
-                        )
+                    shortage -= count
+                hired = min(shortage, balance_limit)
+                balance_limit -= hired
+                setattr(row.hired, sex, hired)
+                setattr(row.missing, sex, shortage - hired)
+            if row.hired.men or row.hired.women:
+                hours = 10 if row.area == "Пасты" and shift == "1" else 8
+                hires.append(
+                    Hire(
+                        area=row.area,
+                        start=begin,
+                        end=begin + timedelta(hours=hours),
+                        hours=hours,
+                        people=row.hired,
                     )
+                )
+            if row.missing.men or row.missing.women:
+                conflicts.append(
+                    Conflict(
+                        code="HIRE_LIMIT",
+                        severity="blocking",
+                        area=row.area,
+                        order_id=None,
+                        machine_id=None,
+                        message=f"{day:%d.%m}, смена {shift}. Превышен лимит найма",
+                        missing=row.missing.men + row.missing.women,
+                        unit="people",
+                        action="Перенесите менее приоритетное задание или измените состав смены",
+                    )
+                )
+        staff.extend(rows)
 
     result = Result(
         status="partial" if conflicts else "feasible",
         needs=needs,
         jobs=jobs,
         staff=staff,
-        transfers=[],
+        transfers=transfers,
         hires=hires,
         conflicts=conflicts,
         diff=[],
