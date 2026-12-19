@@ -21,7 +21,7 @@ const scenePages = (Object.keys(drawings) as SceneCode[]).sort((a, b) =>
 export function SceneNav({ current }: { current: SceneCode }) {
   return (
     <nav className="sceneNav" aria-label="Страницы с 3D-моделями">
-      <span>Демо 3D</span>
+      <span>3D-модели</span>
       {scenePages.map((id) => (
         <a
           key={id}

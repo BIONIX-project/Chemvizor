@@ -92,8 +92,7 @@
   }
   .timePan,
   .detail,
-  .quickMenu[open] > div,
-  .demoInfo[open] p {
+  .quickMenu[open] > div {
     animation: settle var(--motion-panel);
   }
   .navBackdrop,
