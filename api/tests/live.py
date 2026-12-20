@@ -19,6 +19,9 @@ def main():
         os.environ.update(
             DATABASE_URL="sqlite:///" + (Path(directory) / "test.db").as_posix(),
             APP_ORIGIN="http://127.0.0.1:5186",
+            IDLE_SECONDS="60",
+            TEST_PYTHON=sys.executable,
+            TOTP_KEY=secrets.token_hex(32),
             COOKIE_SECURE="false",
         )
         from app.infrastructure.db import SessionLocal, engine

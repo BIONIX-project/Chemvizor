@@ -10,6 +10,13 @@ export default {
     },
   },
   server: {
+    host: "127.0.0.1",
+    cors: false,
+    headers: {
+      "X-Frame-Options": "DENY",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+    },
     proxy: { "/api": "http://127.0.0.1:8000" },
     watch: {
       ignored: ["**/ui-review/**", "**/test-results/**", "**/.hallmark/**", "**/.taste-skill/**"],
