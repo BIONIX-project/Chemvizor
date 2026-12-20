@@ -65,6 +65,8 @@ def apply_changes(inputs: Inputs, operations: list[dict]) -> Inputs:
     result = Inputs.model_validate(data)
     sku_ids = {sku.sku for sku in result.skus}
     for order in result.orders:
+        if order.period_start and order.period_start > order.ship_date:
+            raise ValueError("Срок раньше начала потребности")
         if order.sku not in sku_ids:
             raise ValueError(f"Неизвестный SKU {order.sku}")
     machine_ids = {m.machine_id for m in result.machines}
@@ -103,6 +105,29 @@ def job_labels(result: Result) -> dict[str, str]:
 
 
 def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None = None) -> Result:
+    if request.strategy in {"labor", "output", "deadline"}:
+        # Каждый кандидат проходит полный расчёт, включая перераспределение людей и проверку ограничений.
+        variants = [
+            _schedule(inputs, request.model_copy(update={"strategy": key}), previous)
+            for key in ("deadline", "output", "labor")
+        ]
+
+        def score(result):
+            missing = sum(x.missing.men + x.missing.women for x in result.staff)
+            hire = sum((x.people.men + x.people.women) * x.hours for x in result.hires)
+            short = sum(bool(x.unplanned_pcs) for x in result.needs)
+            output = sum(x.scheduled_pcs for x in result.needs)
+            if request.strategy == "labor":
+                return (missing, hire, short, -output)
+            if request.strategy == "output":
+                return (missing, -output, short, hire)
+            return (missing, short, -output, hire)
+
+        return min(variants, key=score)
+    return _schedule(inputs, request, previous)
+
+
+def _schedule(inputs: Inputs, request: PreviewRequest, previous: Result | None = None) -> Result:
     sku_by_id = {sku.sku: sku for sku in inputs.skus}
     # Сохранённые интервалы до среза нельзя переписать новым расчётом.
     cutoff = request.as_of.astimezone(ZONE)
@@ -115,11 +140,23 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
             raise ValueError("Сохраните начатые задания в пределах периода расчёта")
         if any(x.machine_id == j.machine_id and x.start < j.end and x.end > j.start for x in inputs.outages):
             raise ValueError(f"{j.order_id} уже начат. Уточните фактический интервал простоя")
+
+    def objective(order):
+        """Меняем порядок распределения ограниченной мощности внутри приоритета."""
+        sku = sku_by_id[order.sku]
+        rate = min(float(sku.rate_per_min), order.rate_cap or float("inf"))
+        if request.strategy == "output":
+            return (-rate, -order.qty)
+        if request.strategy == "labor":
+            return (sku.crew_size / rate, order.qty / rate)
+        return ()
+
     orders = sorted(
         (order for order in inputs.orders if not order.cancelled),
         key=lambda order: (
             order.order_id not in fixed_ids,
             {"network": 0, "wholesale": 1, "stock": 2}[order.priority],
+            objective(order),
             order.ship_date,
             not bool(order.truck_confirmed),
             order.order_id,
@@ -142,6 +179,7 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
         sku = sku_by_id[order.sku]
         if order.rate_cap is not None:
             sku = sku.model_copy(update={"rate_per_min": min(sku.rate_per_min, Decimal(str(order.rate_cap)))})
+        known_stock = sku.sku in stock_left
         allocated = min(order.qty, stock_left.get(sku.sku, 0))
         stock_left[sku.sku] = stock_left.get(sku.sku, 0) - allocated
         produce = order.qty - allocated
@@ -155,7 +193,22 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                 int((film_available * Decimal(1000) / sku.film_g).to_integral_value(rounding=ROUND_FLOOR)),
             )
         )
-        if film_capacity < produce:
+        if inputs.catalog_version is not None and not known_stock:
+            film_capacity = 0
+            conflicts.append(
+                Conflict(
+                    code="UNKNOWN_STOCK",
+                    severity="blocking",
+                    order_id=order.order_id,
+                    machine_id=None,
+                    area=sku.area,
+                    message="Уточните остатки продукции и плёнки",
+                    missing=None,
+                    unit=None,
+                    action="Укажите остатки в материалах",
+                )
+            )
+        elif film_capacity < produce:
             conflicts.append(
                 Conflict(
                     code="MATERIAL_SHORTAGE",
@@ -198,7 +251,12 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                 )
             )
 
-        if produce and film_available is None and sku.film_g:
+        if (
+            produce
+            and film_available is None
+            and sku.film_g
+            and (known_stock or inputs.catalog_version is None)
+        ):
             shortage("DATA_MISSING", "Не указан остаток плёнки", "Введите остаток в разделе «Материалы»")
             remaining = 0
         if (
@@ -246,7 +304,9 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                 )
                 remaining = min(remaining, available // item.per_unit)
         parts[order.order_id] = build
-        earliest[order.order_id] = ready
+        earliest[order.order_id] = max(
+            ready, datetime.combine(order.period_start or request.start_date, datetime.min.time(), ZONE)
+        )
         for kind, item in supplies.items():
             if item.available_pcs is not None:
                 supply_left[sku.sku, kind] = max(0, supply_left[sku.sku, kind] - remaining * item.per_unit)
@@ -331,6 +391,7 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
         oid = lock.order_id
         if (
             lock.machine_id not in allowed.get(oid, [])
+            or start.date() in (inputs.closed_days or [])
             or start < earliest[oid]
             or (
                 "биг-бэг" in rates[oid].name.lower()
@@ -420,11 +481,23 @@ def calculate(inputs: Inputs, request: PreviewRequest, previous: Result | None =
             day = request.start_date + timedelta(days=day_offset)
             if day > order.ship_date or not remaining:
                 break
-            if prep_days and day not in prep_days:
+            if day in (inputs.closed_days or []) or (prep_days and day not in prep_days):
                 continue
             if "биг-бэг" in sku.name.lower() and day != order.ship_date:
                 continue
-            for shift, start_hour in (("1", 8), ("2", 16)):
+            shifts = [("1", 8), ("2", 16)]
+            if request.strategy == "labor":
+                # Сначала пробуем смену с максимальным собственным штатом.
+                shifts.sort(
+                    key=lambda pair: (
+                        -sum(
+                            t.men + t.women - t.absent_men - t.absent_women
+                            for t in inputs.teams
+                            if t.area == sku.area and _shift_id(t.shift) == pair[0]
+                        )
+                    )
+                )
+            for shift, start_hour in shifts:
                 for machine_id in candidates:
                     begin = datetime.combine(day, datetime.min.time(), ZONE).replace(hour=start_hour)
                     until = begin + timedelta(hours=8)

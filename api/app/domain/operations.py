@@ -68,6 +68,8 @@ def prepare(
         rate = source.rate_per_min * 60 if press else item.prep_per_hour
         for offset in range(request.days):
             day = request.start_date + timedelta(days=offset)
+            if day in (inputs.closed_days or []) or (order.period_start and day < order.period_start):
+                continue
             midnight = datetime.combine(day, datetime.min.time(), ZONE)
             if remaining <= 0 or day > horizon or (not press and day >= horizon):
                 break

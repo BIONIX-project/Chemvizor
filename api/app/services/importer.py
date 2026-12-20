@@ -3,12 +3,13 @@ import io
 import re
 import zipfile
 from datetime import date, datetime
+from decimal import Decimal
 from zipfile import BadZipFile
 
 from defusedxml import ElementTree
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from app.domain.models import Inputs
 
@@ -90,7 +91,107 @@ def _area(value):
     return label
 
 
+class MonthlyLine(BaseModel):
+    row: int
+    customer: str
+    product: str
+    area: str
+    month: int
+    qty: int
+
+
+class MonthlyPlan(BaseModel):
+    lines: list[MonthlyLine]
+    source_rows: int
+
+
+def monthly_plan(sheet) -> MonthlyPlan:
+    """Читаем только прямые строки планов в штуках. Сводные итоги,
+    факт, персональные и финансовые поля не входят в ответ или снимки."""
+    rows = sheet.iter_rows(max_col=100, values_only=True)
+    names = ["янв", "фев", "март", "апр", "май", "июнь", "июль", "авг", "сент", "окт", "ноя", "дек"]
+
+    def invalid(message, row=None, column=None):
+        raise ImportFailure(
+            [{"path": "/file", "sheet": sheet.title, "row": row, "column": column, "message": message}]
+        )
+
+    for number, raw in enumerate(rows, 1):
+        keys = [" ".join(str(v or "").lower().split()) for v in raw]
+        if "покупатель" in keys and "номенклатура" in keys:
+            break
+        if number >= 20:
+            invalid("Не найдены заголовки покупателя и номенклатуры")
+    else:
+        invalid("Лист месячного плана пуст")
+    columns = {
+        idx: month
+        for month, name in enumerate(names, 1)
+        for idx, key in enumerate(keys)
+        if key == f"план {name}, шт"
+    }
+    if not columns or len(set(columns.values())) != len(columns):
+        invalid("Проверьте столбцы помесячного плана в штуках", number)
+    lines = []
+    count = 0
+    for row, values in enumerate(rows, number + 1):
+        if row > 20000:
+            invalid("Слишком много строк для просмотра")
+        product = values[keys.index("номенклатура")]
+        customer = values[keys.index("покупатель")]
+        area = values[keys.index("цех/станок")] if "цех/станок" in keys else None
+        if not product and not customer and not any(values[k] for k in columns):
+            continue
+        count += 1
+        resolved = {}
+        for col in sorted(columns):
+            month = columns[col]
+            value = values[col]
+            if value is None or value == "":
+                continue
+            # Разрешено умножение чисел или предыдущего плана той же строки на число.
+            text = str(value).strip().replace(",", ".")
+            pair = re.fullmatch(r"=(\d{1,12}(?:\.\d{1,8})?)\*(\d{1,12}(?:\.\d{1,8})?)", text)
+            ref = re.fullmatch(r"=([A-Z]{1,2})(\d+)\*(\d{1,12}(?:\.\d{1,8})?)", text)
+            if ref and int(ref[2]) == row and ref[1] in resolved:
+                qty = resolved[ref[1]] * Decimal(ref[3])
+            elif pair:
+                qty = Decimal(pair[1]) * Decimal(pair[2])
+            elif re.fullmatch(r"\d{1,12}(?:\.0+)?", text):
+                qty = Decimal(text)
+            else:
+                invalid("Укажите план в штуках целым числом", row, get_column_letter(col + 1))
+            if qty != int(qty) or qty > 10**12:
+                invalid("Некорректное количество", row, get_column_letter(col + 1))
+            resolved[get_column_letter(col + 1)] = qty
+            if qty:
+                if not product or not customer:
+                    invalid("Заполните покупателя и номенклатуру", row)
+                lines.append(
+                    MonthlyLine(
+                        row=row,
+                        customer=str(customer),
+                        product=str(product),
+                        area=str(area or ""),
+                        month=month,
+                        qty=int(qty),
+                    )
+                )
+    if not lines:
+        invalid("Не найдены ненулевые месячные планы в штуках")
+    return MonthlyPlan(lines=lines, source_rows=count)
+
+
 def parse_workbook(content: bytes) -> tuple[Inputs, str]:
+    data, digest = parse_upload(content)
+    if isinstance(data, MonthlyPlan):
+        raise ImportFailure(
+            [{"path": "/file", "message": "Для сменного расчёта нужна производственная книга"}]
+        )
+    return data, digest
+
+
+def parse_upload(content: bytes) -> tuple[Inputs | MonthlyPlan, str]:
     _safe_archive(content)
     try:
         workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=False)
@@ -99,6 +200,12 @@ def parse_workbook(content: bytes) -> tuple[Inputs, str]:
     sheets = {sheet.title: sheet for sheet in workbook.worksheets}
     required = {"Справочник_позиций", "Заказы_и_остатки", "Штат_и_ограничения"}
     if not required <= sheets.keys():
+        source = next((v for k, v in sheets.items() if k.strip().casefold() == "массив"), None)
+        if source is not None:
+            try:
+                return monthly_plan(source), hashlib.sha256(content).hexdigest()
+            finally:
+                workbook.close()
         raise ImportFailure(
             [
                 {
@@ -106,7 +213,9 @@ def parse_workbook(content: bytes) -> tuple[Inputs, str]:
                     "sheet": None,
                     "row": None,
                     "column": None,
-                    "message": "Отсутствует обязательный лист книги",
+                    "message": "Для сменного плана нужны листы "
+                    + ", ".join(sorted(required - sheets.keys()))
+                    + ". Для помесячного плана нужен лист «массив».",
                 }
             ]
         )
