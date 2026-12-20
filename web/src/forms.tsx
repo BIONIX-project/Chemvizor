@@ -1,7 +1,8 @@
+import {FieldGuide,type ToolMode} from "./PlanTools";
 import { useState } from "react";
 import { Dialog } from "@mui/material";
 import { X } from "lucide-react";
-import type { Change, Inputs, Order, Supply } from "./api";
+import type { MonthlyLine, Change, Inputs, Order, Supply } from "./api";
 export const priorities = {
   network: "Торговая сеть",
   wholesale: "Опт",
@@ -26,18 +27,22 @@ export type Config = { start: string; days: number; asOf: string };
 export const local = (v: string) =>
   v.length === 16 ? v + ":00+03:00" : v + "+03:00";
 export function Editor({
+  tool, pending, serverError,
   mode,
   i,
   order,
+  sourceLine,
   config,
   date,
   close,
   submit,
   partial,
 }: {
+  tool?:ToolMode; pending?:boolean; serverError?:string;
   mode: Mode;
   i: Inputs;
   order?: Order;
+  sourceLine?: MonthlyLine;
   config: Config;
   date: string;
   close: () => void;
@@ -45,11 +50,14 @@ export function Editor({
     changes: Change[],
     c?: Config,
     note?: string,
-    recalc?: boolean,
+    recalc?: boolean | "compare",
   ) => void;
   partial: boolean;
 }) {
-  const [sku, setSku] = useState(order?.sku ?? i.skus[0].sku);
+  const trial=tool==='Что будет, если…';
+  const [sku, setSku] = useState(
+    order?.sku ?? (sourceLine && mode === "Заказ" ? "" : i.skus[0].sku),
+  );
   const [team, setTeam] = useState(i.teams[0].team_id);
   const [day, setDay] = useState(date);
   const [kind, setKind] = useState<Supply["kind"]>("box");
@@ -62,10 +70,12 @@ export function Editor({
     <label>
       Позиция
       <select
+        required
         aria-label="Позиция"
         value={sku}
         onChange={(e) => setSku(e.target.value)}
       >
+        {!sku && <option value="">Выберите позицию справочника</option>}
         {i.skus.map((s) => (
           <option key={s.sku} value={s.sku}>
             {s.sku} · {s.name}
@@ -109,9 +119,11 @@ export function Editor({
         className="editor"
         onSubmit={(e) => {
           e.preventDefault();
+          const clicked = (
+            e.nativeEvent as SubmitEvent
+          ).submitter?.getAttribute("value");
           const recalc =
-            (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
-            "recalc";
+            trial || clicked === "compare" ? "compare" : clicked === "recalc";
           const f = new FormData(e.currentTarget);
           const v = (k: string) => String(f.get(k) ?? "").trim();
           const num = (k: string) => Number(v(k).replace(",", "."));
@@ -143,6 +155,8 @@ export function Editor({
             changes.push({
               op: "put_order",
               value: {
+                period_start: order?.period_start,
+                demand_id: order?.demand_id,
                 order_id: v("id"),
                 customer: v("customer"),
                 sku,
@@ -261,6 +275,15 @@ export function Editor({
             <X size={18} />
           </button>
         </div>
+        {tool && <FieldGuide mode={mode} existing={!!order} trial={trial}/>}
+        {tool && serverError && <p role="alert">{serverError}</p>}
+        {mode === "Заказ" && sourceLine && (
+          <p>
+            Месяц {sourceLine.month} · {sourceLine.product} · {sourceLine.qty}{" "}
+            шт. Проверьте объём партии и дату отгрузки. Период расчёта
+            начинается {config.start}.
+          </p>
+        )}
         {mode === "Заказ" && (
           <>
             <div className="pair">
@@ -280,7 +303,7 @@ export function Editor({
                 <input
                   required
                   name="customer"
-                  defaultValue={order?.customer}
+                  defaultValue={order?.customer ?? sourceLine?.customer}
                 />
               </label>
             </div>
@@ -293,7 +316,7 @@ export function Editor({
                   type="number"
                   min="1"
                   name="qty"
-                  defaultValue={order?.qty}
+                  defaultValue={order?.qty ?? sourceLine?.qty}
                 />
               </label>
               <label>
@@ -302,7 +325,7 @@ export function Editor({
                   type="date"
                   name="date"
                   required
-                  defaultValue={order?.ship_date ?? date}
+                  defaultValue={order?.ship_date ?? (sourceLine ? "" : date)}
                 />
               </label>
             </div>
@@ -676,7 +699,7 @@ export function Editor({
                   name="days"
                   type="number"
                   min="1"
-                  max="31"
+                  max="366"
                   required
                   defaultValue={config.days}
                 />
@@ -736,13 +759,16 @@ export function Editor({
           <button type="button" onClick={close}>
             Отмена
           </button>
-          {mode === "Сохранить версию" ? (
+          {trial ? <button className="primary" value="compare" disabled={pending}>{pending?"Сравниваем…":"Сравнить с планом"}</button> : mode === "Сохранить версию" ? (
             <button className="primary">Сохранить</button>
           ) : (
             <>
               <button title="Оставить изменения в черновике без расчёта">
                 Применить
               </button>
+              {import.meta.env.MODE !== "fixture" && (
+                <button value="compare">Что изменится?</button>
+              )}
               <button className="primary" value="recalc">
                 Применить и пересчитать
               </button>
