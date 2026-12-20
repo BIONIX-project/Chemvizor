@@ -14,13 +14,38 @@ from app.domain.models import (
     People,
     PreviewRequest,
     Result,
+    Sku,
     Staff,
     Transfer,
 )
 from app.domain.operations import changes_between, combine_hires, new_id, permitted_transfer, prepare
 
-RULES_VERSION = "1.3.0"
+RULES_VERSION = "1.3.1"
 ZONE = ZoneInfo("Europe/Volgograd")
+
+
+def crew_counts(sku: Sku) -> tuple[int, int]:
+    """Основной состав до скобок. Допустимая замена на Ст4 учитывается при расстановке."""
+    rule = sku.crew_rule.lower().split("(")[0]
+    male = re.search(r"(\d+)\s*м", rule)
+    female = re.search(r"(\d+)\s*ж", rule)
+    return int(male[1]) if male else 0, int(female[1]) if female else 0
+
+
+def crew_allowed(sku: Sku, machine: str) -> bool:
+    """Сверяет норматив книги с разделом 6 до резервирования материалов и ручных закреплений.
+
+    Оклейка кодов на Ст6 не выделена как самостоятельная операция.
+    Состав для основной тяжёлой операции нельзя ослабить импортом справочника.
+    """
+    men, women = crew_counts(sku)
+    if men + women != sku.crew_size:
+        return False
+    if machine in {"Ст6", "Ст9"} or sku.area in {"Мешки", "Пресс таблеток"}:
+        return women == 0
+    if machine in {"Ст1", "Ст2", "Ст3", "Ст5", "Ст7"}:
+        return men == women == 1
+    return True
 
 
 def _shift_id(value: str) -> str:
@@ -303,6 +328,40 @@ def _schedule(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                     produce * item.per_unit - available,
                 )
                 remaining = min(remaining, available // item.per_unit)
+        candidates = [m for m in [sku.primary, *sku.alternatives] if m in machines and crew_allowed(sku, m)]
+        if produce and (
+            not candidates
+            or any(
+                item.press_sku
+                and not crew_allowed(sku_by_id[item.press_sku], sku_by_id[item.press_sku].primary)
+                for item, _ in build
+            )
+        ):
+            shortage(
+                "DATA_MISSING",
+                "Нет допустимой линии с указанным составом бригады",
+                "Сверьте станки и норматив бригады",
+            )
+            remaining = 0
+        if produce and sku.requires_scan is None:
+            shortage("DATA_MISSING", "Неизвестно требование маркировки", "Укажите Да или Нет в Сканер_ЧЗ")
+            candidates = []
+            remaining = 0
+        elif sku.requires_scan and candidates:
+            candidates = [
+                m
+                for m in candidates
+                if m != "Ст3"
+                and any(machine.machine_id == m and machine.scanner is True for machine in inputs.machines)
+            ]
+            if not candidates and produce:
+                shortage(
+                    "NO_SCANNER",
+                    "Нет допустимого станка со сканером маркировки",
+                    "Проверить допуск оборудования",
+                    remaining,
+                )
+                remaining = 0
         parts[order.order_id] = build
         earliest[order.order_id] = max(
             ready, datetime.combine(order.period_start or request.start_date, datetime.min.time(), ZONE)
@@ -314,31 +373,6 @@ def _schedule(inputs: Inputs, request: PreviewRequest, previous: Result | None =
             film_left[sku.sku] = max(
                 Decimal(0), film_available - Decimal(remaining) * sku.film_g / Decimal(1000)
             )
-        candidates = [sku.primary, *sku.alternatives]
-        if sku.requires_scan:
-            candidates = [
-                machine_id
-                for machine_id in candidates
-                if any(
-                    machine.machine_id == machine_id and machine.scanner is True
-                    for machine in inputs.machines
-                )
-            ]
-            if not candidates:
-                conflicts.append(
-                    Conflict(
-                        code="NO_SCANNER",
-                        severity="blocking",
-                        order_id=order.order_id,
-                        machine_id=None,
-                        area=sku.area,
-                        message="Нет допустимого станка со сканером маркировки",
-                        missing=float(remaining),
-                        unit="pcs",
-                        action="Проверить допуск оборудования",
-                    )
-                )
-
         pending.append(
             (
                 order,
@@ -626,25 +660,9 @@ def _schedule(inputs: Inputs, request: PreviewRequest, previous: Result | None =
                             need_w += part.prep_women
                             continue
                         sku = sku_by_id[part.press_sku]
-                    rule = sku.crew_rule.split("(")[0]
-                    male = re.search(r"(\d+)\s*м", rule)
-                    female = re.search(r"(\d+)\s*ж", rule)
-                    if not male and not female:
-                        conflicts.append(
-                            Conflict(
-                                code="DATA_MISSING",
-                                severity="blocking",
-                                area=area,
-                                order_id=j.order_id,
-                                machine_id=j.machine_id,
-                                message="Не указан состав бригады",
-                                missing=None,
-                                unit=None,
-                                action="Уточнить норматив",
-                            )
-                        )
-                    need_m += int(male[1]) if male else 0
-                    need_w += int(female[1]) if female else 0
+                    male, female = crew_counts(sku)
+                    need_m += male
+                    need_w += female
                     flexible += int("или" in sku.crew_rule and j.machine_id == "Ст4")
                 substitute = min(flexible, max(0, need_w - women), max(0, men - need_m))
                 need_m += substitute
