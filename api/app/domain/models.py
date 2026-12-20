@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -6,13 +7,15 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerialize
 
 Number = Annotated[Decimal, PlainSerializer(float, return_type=float, when_used="json")]
 
+RESOURCE_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+ResourceId = Annotated[str, Field(pattern=RESOURCE_PATTERN.pattern)]
 Id = Annotated[str, Field(min_length=1, max_length=80)]
 Nonnegative = Annotated[int, Field(ge=0)]
 Positive = Annotated[int, Field(gt=0)]
 
 
 class Model(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, str_max_length=32767)
 
 
 class UserPublic(Model):
@@ -24,6 +27,8 @@ class UserPublic(Model):
 class SessionResponse(Model):
     user: UserPublic
     csrf_token: str
+    session_id: ResourceId | None = None
+    idle_seconds: int | None = None
 
 
 class Sku(Model):
@@ -41,14 +46,16 @@ class Sku(Model):
 
 
 class Order(Model):
+    period_start: date | None = None
+    demand_id: Id | None = None
     rate_cap: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     order_id: Id
     sku: Id
-    customer: str
+    customer: str = Field(min_length=1, max_length=1000)
     priority: Literal["network", "wholesale", "stock"]
     ship_date: date
     truck_confirmed: bool | None
-    qty: Positive
+    qty: Positive = Field(le=10**12)
     cancelled: bool
     comment: str = Field(max_length=1000)
 
@@ -118,6 +125,8 @@ class Settings(Model):
 
 
 class Inputs(Model):
+    closed_days: list[date] | None = None
+    catalog_version: int | None = None
     skus: list[Sku]
     orders: list[Order]
     stocks: list[Stock]
@@ -172,12 +181,13 @@ Change = Annotated[
 
 
 class PreviewRequest(Model):
+    strategy: Literal["deadline", "output", "labor"] | None = None
     dataset_id: Id
     base_version: Nonnegative
     start_date: date
-    days: int = Field(ge=1, le=31)
+    days: int = Field(ge=1, le=366)
     as_of: AwareDatetime
-    changes: list[Change]
+    changes: list[Change] = Field(max_length=10000)
 
 
 class Issue(Model):
