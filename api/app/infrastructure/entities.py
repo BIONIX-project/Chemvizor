@@ -23,6 +23,19 @@ class SessionEntity(Base):
     csrf_token: Mapped[str] = mapped_column(String(128))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked: Mapped[int] = mapped_column(Integer, default=0)
+    public_id: Mapped[str | None] = mapped_column(String(36), unique=True)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_active: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    device: Mapped[str | None] = mapped_column(String(60))
+
+
+class SecondFactor(Base):
+    __tablename__ = "second_factors"
+    user_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    encrypted: Mapped[str] = mapped_column(Text)
+    pending_session: Mapped[str | None] = mapped_column(String(36))
+    last_step: Mapped[int | None] = mapped_column(Integer)
+    recovery: Mapped[str] = mapped_column(Text, default="[]")
 
 
 class Dataset(Base):
