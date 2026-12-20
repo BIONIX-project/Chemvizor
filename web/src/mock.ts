@@ -432,6 +432,15 @@ export async function mock(
   body?: unknown,
   key?: string,
 ): Promise<unknown> {
+  if (path === "/training/calculate") {
+    const qty = (body as {qty: number}).qty - 60;
+    const runtime = qty / 6;
+    const end = new Date(Date.UTC(2026, 11, 10, 8) + runtime * 60000);
+    return {
+      needs: [{allocated_pcs:60, produce_pcs:qty, scheduled_pcs:qty, unplanned_pcs:0, runtime_min:runtime}],
+      jobs: [{job_id:"demo", machine_id:"Ст1", qty, start:"2026-12-10T08:00", end:end.toISOString()}],
+    };
+  }
   if (path === "/auth/login") {
     const login = (body as { login: string }).login;
     return (current = {
