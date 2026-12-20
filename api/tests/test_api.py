@@ -47,6 +47,12 @@ def test_auth_import_preview_save_history_export(client, workbook_bytes):
     )
     assert saved.status_code == 201, saved.text
     plan = saved.json()
+    conflict = client.post(
+        "/api/v1/plans",
+        headers={**headers, "Idempotency-Key": key},
+        json={"preview_id": preview["preview_id"], "base_version": 0, "note": "изменено"},
+    )
+    assert conflict.status_code == 409 and conflict.json()["error"]["code"] == "IDEMPOTENCY_CONFLICT"
     assert client.get(f"/api/v1/plans/{plan['plan_id']}").status_code == 200
     assert (
         client.get(f"/api/v1/plans/{plan['plan_id']}/export")
@@ -69,6 +75,14 @@ def test_auth_import_preview_save_history_export(client, workbook_bytes):
     )
     assert replay.status_code == 201
     assert client.get(f"/api/v1/plans?dataset_id={dataset_id}").json()["items"][0]["version"] == 1
+    exports = client.get("/api/v1/auth/exports").json()
+    assert len(exports) == 2
+    assert all(
+        x["employee"] == "planner" and x["version"] == 1 and x["plan_id"] == plan["plan_id"] for x in exports
+    )
+    assert client.get("/api/v1/auth/exports", params={"before": exports[0]["event_id"]}).json() == exports[1:]
+    login(client, "viewer")
+    assert client.get("/api/v1/auth/exports").json() == []
 
 
 def test_viewer_cannot_import(client, workbook_bytes):
@@ -80,7 +94,13 @@ def test_viewer_cannot_import(client, workbook_bytes):
             "X-CSRF-Token": "not-a-csrf-token",
             "Idempotency-Key": str(uuid.uuid4()),
         },
-        files={"file": ("demo.xlsx", workbook_bytes)},
+        files={
+            "file": (
+                "demo.xlsx",
+                workbook_bytes,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
     )
     assert response.status_code == 403
 
@@ -108,14 +128,20 @@ def test_login_limit(client):
 def test_preview_ownership_expiry_and_stale_version(client, workbook_bytes):
     from datetime import UTC, datetime, timedelta
 
-    from app.api.routes import app, get_db
+    from app.api.routes import app
     from app.infrastructure.entities import PreviewEntity
 
     headers = csrf(login(client))
     dataset = client.post(
         "/api/v1/imports",
         headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
-        files={"file": ("test.xlsx", workbook_bytes)},
+        files={
+            "file": (
+                "test.xlsx",
+                workbook_bytes,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
     ).json()
     payload = {
         "dataset_id": dataset["dataset_id"],
@@ -137,15 +163,45 @@ def test_preview_ownership_expiry_and_stale_version(client, workbook_bytes):
         )
 
     foreign, expired, first, second = [preview() for _ in range(4)]
-    session = app.dependency_overrides[get_db]()
-    db = next(session)
-    try:
+    with app.state.test_session() as db:
         db.get(PreviewEntity, foreign).user_id = str(uuid.uuid4())
         db.get(PreviewEntity, expired).expires_at = datetime.now(UTC) - timedelta(seconds=1)
         db.commit()
-    finally:
-        session.close()
     assert save(foreign).status_code == 403
     assert save(expired).status_code == 410
     assert save(first).status_code == 201
     assert save(second).status_code == 409
+
+
+def test_monthly_preview_is_separate(client):
+    from openpyxl import Workbook
+
+    headers = csrf(login(client))
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "массив"
+    sheet.append(["Покупатель", "Номенклатура", "План янв, шт", "План фев, шт", "Цена"])
+    sheet.append(["Клиент", "Товар", "=10*5", "=C2*1.5", 987654])
+
+    def upload():
+        buf = BytesIO()
+        book.save(buf)
+        return client.post(
+            "/api/v1/imports",
+            headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+            files={
+                "file": (
+                    "month.xlsx",
+                    buf.getvalue(),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+        )
+
+    response = upload()
+    assert response.status_code == 200
+    assert [row["qty"] for row in response.json()["lines"]] == [50, 75]
+    assert "987654" not in response.text
+    sheet["D2"] = "=SUM(A1:C2)"
+    assert upload().status_code == 422
+    assert client.get("/api/v1/imports").json()["items"] == []

@@ -7,6 +7,7 @@ from decimal import Decimal
 from zipfile import BadZipFile
 
 from defusedxml import ElementTree
+from defusedxml.common import DefusedXmlException
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 from pydantic import BaseModel, ValidationError
@@ -23,6 +24,7 @@ class ImportFailure(Exception):
 
 
 def _safe_archive(content: bytes) -> None:
+    """Проверяем контейнер OOXML до чтения листов. Нормализованные имена должны быть уникальны."""
     if len(content) > MAX_UPLOAD:
         raise ImportFailure([], 413, "FILE_TOO_LARGE")
     try:
@@ -30,23 +32,32 @@ def _safe_archive(content: bytes) -> None:
             infos = archive.infolist()
             if len(infos) > 500 or sum(item.file_size for item in infos) > MAX_UNPACKED:
                 raise ImportFailure([], 413, "FILE_TOO_LARGE")
+            names = {item.filename.casefold() for item in infos}
+            if len(names) != len(infos) or not {"[content_types].xml", "xl/workbook.xml"} <= names:
+                raise ImportFailure([], 415, "UNSUPPORTED_FILE")
             if any(
-                item.filename.startswith(("/", "\\")) or ".." in item.filename.split("/") for item in infos
+                item.flag_bits & 1 or item.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}
+                for item in infos
             ):
                 raise ImportFailure([], 415, "UNSUPPORTED_FILE")
             if any(
-                item.filename.endswith("vbaProject.bin") or "externalLinks/" in item.filename
+                item.filename.startswith("/") or "\\" in item.filename or ".." in item.filename.split("/")
+                for item in infos
+            ):
+                raise ImportFailure([], 415, "UNSUPPORTED_FILE")
+            if any(
+                item.filename.lower().endswith("vbaproject.bin") or "externallinks/" in item.filename.lower()
                 for item in infos
             ):
                 raise ImportFailure([], 415, "UNSUPPORTED_FILE")
             for item in infos:
-                if item.filename.endswith(".xml") or item.filename.endswith(".rels"):
-                    root = ElementTree.fromstring(archive.read(item))
+                if item.filename.lower().endswith((".xml", ".rels")):
+                    root = ElementTree.fromstring(archive.read(item), forbid_dtd=True)
                     if root.tag.endswith("Relationships") and any(
                         relation.attrib.get("TargetMode") == "External" for relation in root
                     ):
                         raise ImportFailure([], 415, "UNSUPPORTED_FILE")
-    except (zipfile.BadZipFile, ElementTree.ParseError):
+    except (zipfile.BadZipFile, ElementTree.ParseError, DefusedXmlException, EOFError):
         raise ImportFailure([], 415, "UNSUPPORTED_FILE") from None
 
 

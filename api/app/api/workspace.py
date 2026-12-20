@@ -6,9 +6,10 @@ from hashlib import sha256
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Request, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 from xlrd.biffh import XLRDError
 from xlrd.compdoc import CompDocError
 
@@ -31,45 +32,50 @@ from app.services.intake import analyze
 extra = APIRouter(prefix="/api/v1")
 
 
-class Catalog(BaseModel):
-    version: int = 0
+class WorkspaceInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    version: int = Field(strict=True, ge=0, le=2147483646)
+
+
+class Catalog(WorkspaceInput):
+    version: int = Field(default=0, strict=True, ge=0, le=2147483646)
     inputs: Inputs
     aliases: dict[str, str] = {}
     headers: dict[str, str] = {}
     archived: list[str] = []
 
 
-def read(db):
-    row = db.get(Workspace, "catalog")
+async def read(db):
+    row = await db.get(Workspace, "catalog")
     if row:
         return Catalog.model_validate_json(row.payload)
     return read_seed()
 
 
 @extra.get("/catalog")
-def catalog(db: Session = Depends(get_db), user: User = Depends(current_user)) -> Catalog:
-    return read(db)
+async def catalog(db: AsyncSession = Depends(get_db), user: User = Depends(current_user)) -> Catalog:
+    return await read(db)
 
 
 @extra.get("/catalog/history")
-def history(db: Session = Depends(get_db), user: User = Depends(current_user)):
+async def history(db: AsyncSession = Depends(get_db), user: User = Depends(current_user)):
     return [
         {"version": r.version, "actor": r.actor, "time": r.created_at, "note": r.note}
-        for r in db.scalars(select(Revision).order_by(Revision.version.desc()).limit(50))
+        for r in await db.scalars(select(Revision).order_by(Revision.version.desc()).limit(50))
     ]
 
 
 @extra.get("/catalog/history/{version}")
-def previous(
-    version: int, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)
+async def previous(
+    version: int, request: Request, db: AsyncSession = Depends(get_db), user: User = Depends(current_user)
 ) -> Catalog:
-    r = db.get(Revision, version)
+    r = await db.get(Revision, version)
     if not r:
         problem(request, 404, "NOT_FOUND", "Версия не найдена")
     return Catalog.model_validate_json(r.payload)
 
 
-def write(db, request, user, c, note):
+async def write(db, request, user, c, note):
     """Фиксируем новый снимок с проверкой версии в одной транзакции с аудитом."""
     i = c.inputs
     machines = {m.machine_id for m in i.machines}
@@ -104,14 +110,16 @@ def write(db, request, user, c, note):
     c.version += 1
     data = c.model_dump_json()
     if old:
-        if not db.execute(
-            update(Workspace)
-            .where(Workspace.key == "catalog", Workspace.version == old)
-            .values(version=c.version, payload=data)
+        if not (
+            await db.execute(
+                update(Workspace)
+                .where(Workspace.key == "catalog", Workspace.version == old)
+                .values(version=c.version, payload=data)
+            )
         ).rowcount:
             problem(request, 409, "VERSION_CONFLICT", "Обновите справочник перед сохранением")
     else:
-        if db.get(Workspace, "catalog"):
+        if await db.get(Workspace, "catalog"):
             problem(request, 409, "VERSION_CONFLICT", "Справочник изменён")
         db.add(Workspace(key="catalog", version=1, payload=data))
         db.add(
@@ -134,29 +142,34 @@ def read_seed():
 
 
 @extra.post("/catalog")
-def save(
-    c: Catalog, request: Request, db: Session = Depends(get_db), user: User = Depends(require_role("planner"))
+async def save(
+    c: Catalog,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_role("planner")),
 ) -> Catalog:
     check_post(request, db, user)
-    write(db, request, user, c, "Редактирование справочника")
-    db.commit()
+    await write(db, request, user, c, "Редактирование справочника")
+    await db.commit()
     return c
 
 
 @extra.post("/intake/analyze")
-def inspect(
+async def inspect(
     file: UploadFile,
     request: Request,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     user: User = Depends(require_role("planner")),
 ):
     check_post(request, db, user)
-    data = file.file.read(10485761)
+    data = await file.read(10485761)
     if len(data) > 10485760:
         problem(request, 413, "FILE_TOO_LARGE", "Максимум 10 МиБ на книгу")
-    c = read(db)
+    c = await read(db)
     try:
-        return dict(analyze(data, (file.filename or "Excel")[:200], c), version=c.version)
+        return dict(
+            await run_in_threadpool(analyze, data, (file.filename or "Excel")[:200], c), version=c.version
+        )
     except ImportFailure:
         raise
     except (
@@ -180,8 +193,7 @@ def inspect(
         )
 
 
-class Batch(BaseModel):
-    version: int
+class Batch(WorkspaceInput):
     orders: list[Order] = Field(min_length=1, max_length=5000)
     name: str = Field(max_length=255)
     aliases: dict[str, str] = {}
@@ -190,21 +202,21 @@ class Batch(BaseModel):
 
 
 @extra.post("/intake/create")
-def create(
+async def create(
     batch: Batch,
     request: Request,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
     user: User = Depends(require_role("planner")),
 ) -> ImportRecord:
     """Повтор того же набора возвращает прежнюю книгу. Новая ревизия изолирована от сохранённых планов."""
     check_post(request, db, user)
-    c = read(db)
+    c = await read(db)
     if c.version != batch.version:
         problem(request, 409, "VERSION_CONFLICT", "Справочник изменился. Загрузите файл заново.")
     i = c.inputs.model_copy(deep=True)
     if not c.version or batch.aliases and any(c.aliases.get(k) != v for k, v in batch.aliases.items()):
         c.aliases.update(batch.aliases)
-        write(db, request, user, c, "Сопоставление товаров")
+        await write(db, request, user, c, "Сопоставление товаров")
     i.catalog_version = c.version
     active = {s.sku for s in i.skus} - set(c.archived)
     overrides = {stock.sku: stock for stock in batch.stocks}
@@ -252,9 +264,9 @@ def create(
     data = i.model_dump_json()
     digest = sha256(data.encode()).hexdigest()
     did = str(uuid.uuid5(uuid.NAMESPACE_URL, "bionix/" + digest))
-    existing = db.get(Dataset, did)
+    existing = await db.get(Dataset, did)
     if existing:
-        db.commit()
+        await db.commit()
         return import_record(existing)
     b = Dataset(
         id=did,
@@ -266,37 +278,42 @@ def create(
         warnings="[]",
     )
     db.add(b)
-    db.flush()
+    await db.flush()
     audit(db, request, user, "intake.created", did)
-    db.commit()
+    await db.commit()
     return import_record(b)
 
 
-class Draft(BaseModel):
-    version: int
+class Draft(WorkspaceInput):
     content: str = Field(max_length=4000000)
 
 
 @extra.get("/intake/draft")
-def draft(db: Session = Depends(get_db), user: User = Depends(require_role("planner"))) -> Draft:
-    row = db.get(Workspace, "draft:" + user.id)
+async def draft(db: AsyncSession = Depends(get_db), user: User = Depends(require_role("planner"))) -> Draft:
+    row = await db.get(Workspace, "draft:" + user.id)
     return Draft(version=row.version, content=row.payload) if row else Draft(version=0, content="")
 
 
 @extra.post("/intake/draft")
-def store(
-    d: Draft, request: Request, db: Session = Depends(get_db), user: User = Depends(require_role("planner"))
+async def store(
+    d: Draft,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_role("planner")),
 ) -> Draft:
     """Черновик принадлежит текущему планировщику, вторая вкладка не перетирает изменения."""
     check_post(request, db, user)
     key = "draft:" + user.id
-    if not d.version and not db.get(Workspace, key):
+    if not d.version and not await db.get(Workspace, key):
         db.add(Workspace(key=key, version=1, payload=d.content))
-    elif not db.execute(
-        update(Workspace)
-        .where(Workspace.key == key, Workspace.version == d.version)
-        .values(version=d.version + 1, payload=d.content)
+    elif not (
+        await db.execute(
+            update(Workspace)
+            .where(Workspace.key == key, Workspace.version == d.version)
+            .values(version=d.version + 1, payload=d.content)
+        )
     ).rowcount:
         problem(request, 409, "VERSION_CONFLICT", "Черновик изменён в другой вкладке. Обновите страницу.")
-    db.commit()
+    audit(db, request, user, "draft.saved", user.id)
+    await db.commit()
     return Draft(version=d.version + 1, content=d.content)

@@ -5,9 +5,861 @@
     "version": "1.0.0"
   },
   "paths": {
+    "/api/v1/auth/status": {
+      "get": {
+        "summary": "Status",
+        "operationId": "status_api_v1_auth_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/State"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/activity": {
+      "post": {
+        "summary": "Activity",
+        "description": "Обновление после пользовательского действия не может отменить параллельную блокировку.",
+        "operationId": "activity_api_v1_auth_activity_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/State"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/lock": {
+      "post": {
+        "summary": "Lock",
+        "operationId": "lock_api_v1_auth_lock_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/unlock": {
+      "post": {
+        "summary": "Unlock",
+        "description": "Разблокировка сохраняет владельца и абсолютный срок сессии, не выдаёт новый вход.",
+        "operationId": "unlock_api_v1_auth_unlock_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credentials"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/State"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/sessions": {
+      "get": {
+        "summary": "Sessions",
+        "operationId": "sessions_api_v1_auth_sessions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Device"
+                  },
+                  "type": "array",
+                  "title": "Response Sessions Api V1 Auth Sessions Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/sessions/revoke": {
+      "post": {
+        "summary": "Revoke",
+        "description": "Публичный UUID не является токеном. Владелец и актуальность проверяются в самом UPDATE.",
+        "operationId": "revoke_api_v1_auth_sessions_revoke_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Target"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/exports": {
+      "get": {
+        "summary": "Exports",
+        "description": "Журнал формирований XLSX, без содержимого заказов. Доступ только к собственным событиям.",
+        "operationId": "exports_api_v1_auth_exports_get",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Export"
+                  },
+                  "title": "Response Exports Api V1 Auth Exports Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/totp/setup": {
+      "post": {
+        "summary": "Setup",
+        "description": "Только подтверждённая паролем сессия может создать временный ключ для привязки.",
+        "operationId": "setup_api_v1_auth_totp_setup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credentials"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Setup Api V1 Auth Totp Setup Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/totp/confirm": {
+      "post": {
+        "summary": "Confirm",
+        "description": "До первого корректного кода защита не активна. Резервные коды показываются один раз.",
+        "operationId": "confirm_api_v1_auth_totp_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "type": "object",
+                  "title": "Response Confirm Api V1 Auth Totp Confirm Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/totp/disable": {
+      "post": {
+        "summary": "Disable",
+        "description": "Отключение требует повторной проверки обоих факторов, включая одноразовость кода.",
+        "operationId": "disable_api_v1_auth_totp_disable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Credentials"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalog": {
+      "get": {
+        "summary": "Catalog",
+        "operationId": "catalog_api_v1_catalog_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog-Output"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Save",
+        "operationId": "save_api_v1_catalog_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Catalog-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog-Output"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalog/history": {
+      "get": {
+        "summary": "History",
+        "operationId": "history_api_v1_catalog_history_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalog/history/{version}": {
+      "get": {
+        "summary": "Previous",
+        "operationId": "previous_api_v1_catalog_history__version__get",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog-Output"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/intake/analyze": {
+      "post": {
+        "summary": "Inspect",
+        "operationId": "inspect_api_v1_intake_analyze_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_inspect_api_v1_intake_analyze_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/intake/create": {
+      "post": {
+        "summary": "Create",
+        "description": "Повтор того же набора возвращает прежнюю книгу. Новая ревизия изолирована от сохранённых планов.",
+        "operationId": "create_api_v1_intake_create_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Batch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/intake/draft": {
+      "get": {
+        "summary": "Draft",
+        "operationId": "draft_api_v1_intake_draft_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "summary": "Store",
+        "description": "Черновик принадлежит текущему планировщику, вторая вкладка не перетирает изменения.",
+        "operationId": "store_api_v1_intake_draft_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Draft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "summary": "Login",
+        "description": "Ограничиваем память Argon2 и одинаково проверяем неизвестные и отключённые записи.",
         "operationId": "login",
         "requestBody": {
           "content": {
@@ -120,6 +972,16 @@
               }
             }
           },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too Many Requests",
             "content": {
@@ -150,7 +1012,17 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/api/v1/auth/me": {
@@ -258,6 +1130,16 @@
               }
             }
           },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too Many Requests",
             "content": {
@@ -291,7 +1173,8 @@
         },
         "security": [
           {
-            "sessionCookie": []
+            "sessionCookie": [],
+            "csrfCookie": []
           }
         ]
       }
@@ -394,6 +1277,16 @@
               }
             }
           },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too Many Requests",
             "content": {
@@ -425,12 +1318,15 @@
             }
           }
         },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "X-CSRF-Token",
             "in": "header",
@@ -438,6 +1334,12 @@
             "schema": {
               "type": "string"
             }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
           }
         ]
       }
@@ -547,6 +1449,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Locked"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -595,6 +1507,14 @@
             "schema": {
               "type": "string",
               "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -717,6 +1637,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Locked"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -746,11 +1676,22 @@
               }
             },
             "description": "Service Unavailable"
+          },
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthlyPlan"
+                }
+              }
+            },
+            "description": "OK"
           }
         },
         "security": [
           {
-            "sessionCookie": []
+            "sessionCookie": [],
+            "csrfCookie": []
           }
         ]
       }
@@ -766,6 +1707,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
               "title": "Dataset Id"
             }
           }
@@ -871,6 +1813,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Locked"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -905,6 +1857,189 @@
         "security": [
           {
             "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/training/calculate": {
+      "post": {
+        "summary": "Calculate Practice",
+        "description": "Доступно всем сотрудникам. Нет записи плана и нет идентификатора для сохранения.",
+        "operationId": "calculatePractice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PracticeOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
           }
         ]
       }
@@ -1024,6 +2159,16 @@
               }
             }
           },
+          "423": {
+            "description": "Locked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too Many Requests",
             "content": {
@@ -1055,12 +2200,15 @@
             }
           }
         },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
         "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "X-CSRF-Token",
             "in": "header",
@@ -1069,12 +2217,19 @@
               "type": "string"
             }
           }
+        ],
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
         ]
       }
     },
     "/api/v1/plans": {
       "post": {
         "summary": "Save Plan",
+        "description": "Связываем владельца и срок предпросмотра с атомарным изменением версии и аудитом.",
         "operationId": "savePlan",
         "parameters": [
           {
@@ -1084,6 +2239,14 @@
             "schema": {
               "type": "string",
               "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -1206,6 +2369,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Locked"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -1239,7 +2412,8 @@
         },
         "security": [
           {
-            "sessionCookie": []
+            "sessionCookie": [],
+            "csrfCookie": []
           }
         ]
       },
@@ -1253,6 +2427,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
               "title": "Dataset Id"
             }
           }
@@ -1358,6 +2533,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Locked"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -1407,6 +2592,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
               "title": "Plan Id"
             }
           }
@@ -1512,6 +2698,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Locked"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -1561,6 +2757,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
               "title": "Plan Id"
             }
           }
@@ -1667,6 +2864,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Locked"
+          },
           "429": {
             "content": {
               "application/json": {
@@ -1710,6 +2917,30 @@
     "schemas": {
       "Absence": {
         "properties": {
+          "hire_men_cap": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hire Men Cap"
+          },
+          "hire_women_cap": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hire Women Cap"
+          },
           "team_id": {
             "type": "string",
             "maxLength": 80,
@@ -1742,6 +2973,59 @@
         ],
         "title": "Absence"
       },
+      "Batch": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "maximum": 2147483646.0,
+            "minimum": 0.0,
+            "title": "Version"
+          },
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            },
+            "type": "array",
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Orders"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Name"
+          },
+          "aliases": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Aliases",
+            "default": {}
+          },
+          "even": {
+            "type": "boolean",
+            "title": "Even",
+            "default": false
+          },
+          "stocks": {
+            "items": {
+              "$ref": "#/components/schemas/Stock-Input"
+            },
+            "type": "array",
+            "maxItems": 5000,
+            "title": "Stocks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "orders",
+          "name"
+        ],
+        "title": "Batch"
+      },
       "Body_createImport": {
         "properties": {
           "file": {
@@ -1757,10 +3041,129 @@
         ],
         "title": "Body_createImport"
       },
+      "Body_inspect_api_v1_intake_analyze_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_inspect_api_v1_intake_analyze_post"
+      },
+      "Catalog-Input": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "maximum": 2147483646.0,
+            "minimum": 0.0,
+            "title": "Version",
+            "default": 0
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/Inputs-Input"
+          },
+          "aliases": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Aliases",
+            "default": {}
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Headers",
+            "default": {}
+          },
+          "archived": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Archived",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "inputs"
+        ],
+        "title": "Catalog"
+      },
+      "Catalog-Output": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "maximum": 2147483646.0,
+            "minimum": 0.0,
+            "title": "Version",
+            "default": 0
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/Inputs-Output"
+          },
+          "aliases": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Aliases",
+            "default": {}
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Headers",
+            "default": {}
+          },
+          "archived": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Archived",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "inputs"
+        ],
+        "title": "Catalog"
+      },
+      "Confirmation": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{6}$",
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "Confirmation"
+      },
       "Conflict": {
         "properties": {
           "code": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Code"
           },
           "severity": {
@@ -1812,6 +3215,7 @@
           },
           "message": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Message"
           },
           "missing": {
@@ -1844,6 +3248,7 @@
           },
           "action": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Action"
           }
         },
@@ -1862,6 +3267,82 @@
         ],
         "title": "Conflict"
       },
+      "Credentials": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^([0-9]{6}|[0-9a-fA-F]{32})$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "title": "Credentials"
+      },
+      "Device": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "device": {
+            "type": "string",
+            "title": "Device"
+          },
+          "current": {
+            "type": "boolean",
+            "title": "Current"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "last_active": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Active"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "device",
+          "current",
+          "created_at",
+          "last_active",
+          "expires_at"
+        ],
+        "title": "Device"
+      },
       "Difference": {
         "properties": {
           "entity": {
@@ -1877,12 +3358,14 @@
           },
           "key": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Key"
           },
           "before": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 32767
               },
               {
                 "type": "null"
@@ -1893,7 +3376,8 @@
           "after": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 32767
               },
               {
                 "type": "null"
@@ -1912,18 +3396,43 @@
         ],
         "title": "Difference"
       },
+      "Draft": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "maximum": 2147483646.0,
+            "minimum": 0.0,
+            "title": "Version"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 4000000,
+            "title": "Content"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "content"
+        ],
+        "title": "Draft"
+      },
       "ErrorBody": {
         "properties": {
           "code": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Code"
           },
           "message": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Message"
           },
           "request_id": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Request Id"
           },
           "current_version": {
@@ -1959,12 +3468,14 @@
         "properties": {
           "path": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Path"
           },
           "sheet": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 32767
               },
               {
                 "type": "null"
@@ -1986,7 +3497,8 @@
           "column": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 32767
               },
               {
                 "type": "null"
@@ -1996,6 +3508,7 @@
           },
           "message": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Message"
           }
         },
@@ -2019,6 +3532,58 @@
           "error"
         ],
         "title": "ErrorResponse"
+      },
+      "Export": {
+        "properties": {
+          "event_id": {
+            "type": "integer",
+            "title": "Event Id"
+          },
+          "employee": {
+            "type": "string",
+            "title": "Employee"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "dataset_id": {
+            "type": "string",
+            "title": "Dataset Id"
+          },
+          "plan_id": {
+            "type": "string",
+            "title": "Plan Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id",
+          "employee",
+          "created_at",
+          "version",
+          "dataset_id",
+          "plan_id"
+        ],
+        "title": "Export"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
       },
       "Hire": {
         "properties": {
@@ -2115,6 +3680,7 @@
           },
           "filename": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Filename"
           },
           "created_at": {
@@ -2155,7 +3721,7 @@
             "$ref": "#/components/schemas/ImportRecord"
           },
           "inputs": {
-            "$ref": "#/components/schemas/Inputs"
+            "$ref": "#/components/schemas/Inputs-Output"
           }
         },
         "type": "object",
@@ -2165,11 +3731,148 @@
         ],
         "title": "Imported"
       },
-      "Inputs": {
+      "Inputs-Input": {
         "properties": {
+          "closed_days": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Days"
+          },
+          "catalog_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Version"
+          },
           "skus": {
             "items": {
-              "$ref": "#/components/schemas/Sku"
+              "$ref": "#/components/schemas/Sku-Input"
+            },
+            "type": "array",
+            "title": "Skus"
+          },
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            },
+            "type": "array",
+            "title": "Orders"
+          },
+          "stocks": {
+            "items": {
+              "$ref": "#/components/schemas/Stock-Input"
+            },
+            "type": "array",
+            "title": "Stocks"
+          },
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/Machine"
+            },
+            "type": "array",
+            "title": "Machines"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/Team"
+            },
+            "type": "array",
+            "title": "Teams"
+          },
+          "outages": {
+            "items": {
+              "$ref": "#/components/schemas/Outage"
+            },
+            "type": "array",
+            "title": "Outages"
+          },
+          "absences": {
+            "items": {
+              "$ref": "#/components/schemas/Absence"
+            },
+            "type": "array",
+            "title": "Absences"
+          },
+          "supplies": {
+            "items": {
+              "$ref": "#/components/schemas/Supply"
+            },
+            "type": "array",
+            "title": "Supplies"
+          },
+          "locks": {
+            "items": {
+              "$ref": "#/components/schemas/Lock"
+            },
+            "type": "array",
+            "title": "Locks"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/Settings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "skus",
+          "orders",
+          "stocks",
+          "machines",
+          "teams",
+          "outages",
+          "absences",
+          "supplies",
+          "locks",
+          "settings"
+        ],
+        "title": "Inputs"
+      },
+      "Inputs-Output": {
+        "properties": {
+          "closed_days": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Days"
+          },
+          "catalog_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Version"
+          },
+          "skus": {
+            "items": {
+              "$ref": "#/components/schemas/Sku-Output"
             },
             "type": "array",
             "title": "Skus"
@@ -2254,12 +3957,14 @@
         "properties": {
           "path": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Path"
           },
           "sheet": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 32767
               },
               {
                 "type": "null"
@@ -2281,7 +3986,8 @@
           "column": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 32767
               },
               {
                 "type": "null"
@@ -2291,6 +3997,7 @@
           },
           "message": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Message"
           }
         },
@@ -2333,6 +4040,7 @@
           },
           "shift": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Shift"
           },
           "start": {
@@ -2423,24 +4131,37 @@
       },
       "LoginRequest": {
         "properties": {
-          "login": {
-            "type": "string",
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Login"
-          },
           "password": {
             "type": "string",
             "maxLength": 1024,
             "minLength": 1,
             "title": "Password"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^([0-9]{6}|[0-9a-fA-F]{32})$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "login": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "title": "Login"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "login",
-          "password"
+          "password",
+          "login"
         ],
         "title": "LoginRequest"
       },
@@ -2478,6 +4199,65 @@
           "scanner"
         ],
         "title": "Machine"
+      },
+      "MonthlyLine": {
+        "properties": {
+          "row": {
+            "type": "integer",
+            "title": "Row"
+          },
+          "customer": {
+            "type": "string",
+            "title": "Customer"
+          },
+          "product": {
+            "type": "string",
+            "title": "Product"
+          },
+          "area": {
+            "type": "string",
+            "title": "Area"
+          },
+          "month": {
+            "type": "integer",
+            "title": "Month"
+          },
+          "qty": {
+            "type": "integer",
+            "title": "Qty"
+          }
+        },
+        "type": "object",
+        "required": [
+          "row",
+          "customer",
+          "product",
+          "area",
+          "month",
+          "qty"
+        ],
+        "title": "MonthlyLine"
+      },
+      "MonthlyPlan": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/MonthlyLine"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "source_rows": {
+            "type": "integer",
+            "title": "Source Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lines",
+          "source_rows"
+        ],
+        "title": "MonthlyPlan"
       },
       "Need": {
         "properties": {
@@ -2548,6 +4328,43 @@
       },
       "Order": {
         "properties": {
+          "period_start": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Start"
+          },
+          "demand_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demand Id"
+          },
+          "rate_cap": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Cap"
+          },
           "order_id": {
             "type": "string",
             "maxLength": 80,
@@ -2562,6 +4379,8 @@
           },
           "customer": {
             "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
             "title": "Customer"
           },
           "priority": {
@@ -2591,6 +4410,7 @@
           },
           "qty": {
             "type": "integer",
+            "maximum": 1000000000000.0,
             "exclusiveMinimum": 0.0,
             "title": "Qty"
           },
@@ -2639,6 +4459,7 @@
           },
           "reason": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Reason"
           }
         },
@@ -2698,23 +4519,26 @@
           },
           "author": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Author"
           },
           "note": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Note"
           },
           "request": {
             "$ref": "#/components/schemas/PreviewRequest-Output"
           },
           "inputs": {
-            "$ref": "#/components/schemas/Inputs"
+            "$ref": "#/components/schemas/Inputs-Output"
           },
           "result": {
             "$ref": "#/components/schemas/Result"
           },
           "rules_version": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Rules Version"
           }
         },
@@ -2750,8 +4574,40 @@
         ],
         "title": "PlanList"
       },
+      "PracticeOrder": {
+        "properties": {
+          "qty": {
+            "type": "integer",
+            "maximum": 1200.0,
+            "minimum": 120.0,
+            "title": "Qty"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "qty"
+        ],
+        "title": "PracticeOrder"
+      },
       "PreviewRequest-Input": {
         "properties": {
+          "strategy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "deadline",
+                  "output",
+                  "labor"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy"
+          },
           "dataset_id": {
             "type": "string",
             "maxLength": 80,
@@ -2770,7 +4626,7 @@
           },
           "days": {
             "type": "integer",
-            "maximum": 31.0,
+            "maximum": 366.0,
             "minimum": 1.0,
             "title": "Days"
           },
@@ -2818,6 +4674,7 @@
               }
             },
             "type": "array",
+            "maxItems": 10000,
             "title": "Changes"
           }
         },
@@ -2835,6 +4692,22 @@
       },
       "PreviewRequest-Output": {
         "properties": {
+          "strategy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "deadline",
+                  "output",
+                  "labor"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy"
+          },
           "dataset_id": {
             "type": "string",
             "maxLength": 80,
@@ -2853,7 +4726,7 @@
           },
           "days": {
             "type": "integer",
-            "maximum": 31.0,
+            "maximum": 366.0,
             "minimum": 1.0,
             "title": "Days"
           },
@@ -2901,6 +4774,7 @@
               }
             },
             "type": "array",
+            "maxItems": 10000,
             "title": "Changes"
           }
         },
@@ -2940,7 +4814,7 @@
             "title": "Base Version"
           },
           "inputs": {
-            "$ref": "#/components/schemas/Inputs"
+            "$ref": "#/components/schemas/Inputs-Output"
           },
           "result": {
             "$ref": "#/components/schemas/Result"
@@ -3131,12 +5005,12 @@
         "properties": {
           "preview_id": {
             "type": "string",
-            "maxLength": 80,
-            "minLength": 1,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
             "title": "Preview Id"
           },
           "base_version": {
             "type": "integer",
+            "maximum": 2147483646.0,
             "minimum": 0.0,
             "title": "Base Version"
           },
@@ -3162,7 +5036,32 @@
           },
           "csrf_token": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Csrf Token"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32767,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "idle_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idle Seconds"
           }
         },
         "additionalProperties": false,
@@ -3261,7 +5160,7 @@
         ],
         "title": "Settings"
       },
-      "Sku": {
+      "Sku-Input": {
         "properties": {
           "sku": {
             "type": "string",
@@ -3271,6 +5170,109 @@
           },
           "name": {
             "type": "string",
+            "maxLength": 32767,
+            "title": "Name"
+          },
+          "area": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Area"
+          },
+          "primary": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Primary"
+          },
+          "alternatives": {
+            "items": {
+              "type": "string",
+              "maxLength": 80,
+              "minLength": 1
+            },
+            "type": "array",
+            "title": "Alternatives"
+          },
+          "requires_scan": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requires Scan"
+          },
+          "pcs_per_pallet": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Pcs Per Pallet"
+          },
+          "rate_per_min": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Rate Per Min"
+          },
+          "film_g": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Film G"
+          },
+          "crew_size": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Crew Size"
+          },
+          "crew_rule": {
+            "type": "string",
+            "maxLength": 32767,
+            "title": "Crew Rule"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sku",
+          "name",
+          "area",
+          "primary",
+          "alternatives",
+          "requires_scan",
+          "pcs_per_pallet",
+          "rate_per_min",
+          "film_g",
+          "crew_size",
+          "crew_rule"
+        ],
+        "title": "Sku"
+      },
+      "Sku-Output": {
+        "properties": {
+          "sku": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Sku"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 32767,
             "title": "Name"
           },
           "area": {
@@ -3325,6 +5327,7 @@
           },
           "crew_rule": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Crew Rule"
           }
         },
@@ -3355,6 +5358,7 @@
           },
           "shift": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Shift"
           },
           "start": {
@@ -3401,6 +5405,29 @@
           "missing"
         ],
         "title": "Staff"
+      },
+      "State": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "remaining": {
+            "type": "number",
+            "title": "Remaining"
+          },
+          "totp": {
+            "type": "boolean",
+            "title": "Totp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "remaining",
+          "totp"
+        ],
+        "title": "State"
       },
       "Stock-Input": {
         "properties": {
@@ -3499,10 +5526,12 @@
           },
           "author": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Author"
           },
           "note": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Note"
           }
         },
@@ -3564,6 +5593,43 @@
               }
             ],
             "title": "Ready At"
+          },
+          "press_sku": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Press Sku"
+          },
+          "prep_per_hour": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prep Per Hour"
+          },
+          "prep_men": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Prep Men",
+            "default": 0
+          },
+          "prep_women": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Prep Women",
+            "default": 0
           }
         },
         "additionalProperties": false,
@@ -3576,6 +5642,21 @@
           "ready_at"
         ],
         "title": "Supply"
+      },
+      "Target": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Session Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_id"
+        ],
+        "title": "Target"
       },
       "Team": {
         "properties": {
@@ -3593,6 +5674,7 @@
           },
           "shift": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Shift"
           },
           "men": {
@@ -3617,6 +5699,7 @@
           },
           "transfer_rule": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Transfer Rule"
           }
         },
@@ -3683,6 +5766,7 @@
           },
           "login": {
             "type": "string",
+            "maxLength": 32767,
             "title": "Login"
           },
           "role": {
@@ -3703,6 +5787,46 @@
           "role"
         ],
         "title": "UserPublic"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
       }
     },
     "securitySchemes": {
@@ -3710,6 +5834,11 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "bionix_session"
+      },
+      "csrfCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "bionix_csrf"
       }
     }
   }
