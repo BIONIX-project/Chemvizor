@@ -1,0 +1,77 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: bionix
+      POSTGRES_USER: bionix
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    networks: [storage]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bionix -d bionix"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  migrate:
+    build: &backend
+      context: .
+      dockerfile: api.Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://bionix:${POSTGRES_PASSWORD}@db:5432/bionix
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
+    networks: [storage]
+    command: ["sh", "-ec", "alembic upgrade head && python -m app.infrastructure.grants"]
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    build: *backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://bionix_runtime:${APP_DB_PASSWORD:?set APP_DB_PASSWORD}@db:5432/bionix
+      APP_ORIGIN: https://${BIONIX_HOST:?set BIONIX_HOST}
+      SESSION_SIGNING_KEY: ${SESSION_SIGNING_KEY:?set SESSION_SIGNING_KEY}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
+      TOTP_KEY: ${TOTP_KEY:?set TOTP_KEY}
+      IDLE_SECONDS: ${IDLE_SECONDS:-900}
+      COOKIE_SECURE: "true"
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "10.221.194.2"]
+    read_only: true
+    tmpfs: ["/tmp:size=256m,noexec,nosuid"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      storage: {}
+      proxy:
+        ipv4_address: 10.221.194.3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      BIONIX_HOST: ${BIONIX_HOST:?set BIONIX_HOST}
+    ports: ["80:80", "443:443"]
+    networks:
+      proxy:
+        ipv4_address: 10.221.194.2
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../web/dist:/srv:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api]
+networks:
+  storage:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.221.194.16/28
+  proxy:
+    ipam:
+      config:
+        - subnet: 10.221.194.0/28
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
