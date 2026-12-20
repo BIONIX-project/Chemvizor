@@ -1,0 +1,61 @@
+.planTools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.planPanel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.planPanel article {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.planPanel article p {
+  margin: 8px 0;
+}
+.planPanel input,
+.planPanel select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.planPanel button {
+  white-space: normal;
+  height: auto;
+  min-height: 36px;
+}
+.fieldGuide {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 10px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.fieldGuide p {
+  margin: 5px 0;
+}
+.fieldGuide button {
+  min-width: 28px;
+  padding: 4px 8px;
+  margin: 2px;
+}
+.fieldGuide [aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.editor [data-hint] {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+  scroll-margin-block: 165px;
+}
