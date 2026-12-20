@@ -1,3 +1,4 @@
+import os
 import uuid
 from pathlib import Path
 
@@ -5,8 +6,9 @@ import pytest
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool
 
 from app.api.routes import app, get_db
 from app.infrastructure.db import Base
@@ -14,8 +16,11 @@ from app.infrastructure.entities import User
 
 
 @pytest.fixture
-def client(monkeypatch):
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+def client(monkeypatch, tmp_path):
+    path = (tmp_path / "test.db").as_posix()
+    engine = create_engine("sqlite:///" + path)
+    api_engine = create_async_engine("sqlite+aiosqlite:///" + path, poolclass=NullPool)
+    api_session = async_sessionmaker(api_engine, expire_on_commit=False)
     TestingSession = sessionmaker(engine, expire_on_commit=False)
     Base.metadata.create_all(engine)
     with TestingSession.begin() as session:
@@ -38,26 +43,34 @@ def client(monkeypatch):
             )
         )
 
-    def override_db():
-        db = TestingSession()
-        try:
+    async def override_db():
+        async with api_session() as db:
             yield db
-        finally:
-            db.close()
 
-    monkeypatch.setenv("APP_ORIGIN", "http://testserver")
+    import secrets
+
+    from app.api.protection import Limiter
+
+    monkeypatch.setenv("TOTP_KEY", secrets.token_hex(32))
+
+    monkeypatch.setattr(app.state.policy, "origin", "http://testserver")
+    app.state.limiter = Limiter()
     monkeypatch.setenv("COOKIE_SECURE", "false")
+    app.state.test_session = TestingSession
     app.dependency_overrides[get_db] = override_db
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+    del app.state.test_session
     Base.metadata.drop_all(engine)
     engine.dispose()
 
 
 @pytest.fixture
 def workbook_bytes():
-    return (Path(__file__).resolve().parents[2] / "BIONIX-demo.xlsx").read_bytes()
+    return Path(
+        os.environ.get("BIONIX_SAMPLE") or Path(__file__).resolve().parents[2] / "BIONIX-demo.xlsx"
+    ).read_bytes()
 
 
 def login(client, name="planner"):
