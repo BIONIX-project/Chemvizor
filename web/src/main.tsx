@@ -1,3 +1,5 @@
+import { PlanTools, type ToolMode } from "./PlanTools";
+import { Account, CodeField } from "./Account";
 import { Impact, type Comparison } from "./Impact";
 import { Directory, Incoming } from "./Incoming";
 import "./incoming.css";
@@ -103,6 +105,7 @@ import "./login.css";
 import "./ledger.css";
 import { Segmented } from "./Segmented";
 import { Appearance } from "./Appearance";
+import { Onboarding, OnboardingSettings } from "./Onboarding";
 document.documentElement.classList.add("js");
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
@@ -550,6 +553,7 @@ function App() {
     queryFn: () => api<User>("/auth/me"),
   });
   const [err, setErr] = useState("");
+  const [factor, askFactor] = useState(false);
   const [revealed, reveal] = useState(false);
   const loginInput = useRef<HTMLInputElement>(null);
   function demoLogin(name: string) {
@@ -564,7 +568,7 @@ function App() {
         <p>Подключение к BIONIX…</p>
       </div>
     );
-  if (!user && error && !(error instanceof Failure && error.status === 401))
+  if (!user && error && !(error instanceof Failure && [401,423].includes(error.status)))
     return (
       <Fault
         key={errorUpdatedAt}
@@ -593,7 +597,13 @@ function App() {
                   Object.fromEntries(new FormData(e.currentTarget)),
                 ),
               );
+              askFactor(false);
             } catch (e) {
+              if (e instanceof Failure && e.code === "TOTP_REQUIRED") {
+                askFactor(true);
+                setErr("Введите новый код из приложения или резервный код");
+                return;
+              }
               if (e instanceof Failure) wait(e.retryAfter);
               setErr(
                 e instanceof Failure && e.status === 401
@@ -632,6 +642,7 @@ function App() {
               <input
                 ref={loginInput}
                 required
+                onChange={() => askFactor(false)}
                 id="accountLogin"
                 name="login"
                 autoComplete="username"
@@ -664,6 +675,7 @@ function App() {
               </div>
             </div>
           )}
+          {factor && <CodeField />}
           <button disabled={sending || waiting > 0} className="primary">
             {waiting
               ? "Повтор через " + waiting + " с"
@@ -680,19 +692,22 @@ function App() {
         {demo && <SceneNav current="line" />}
       </main>
     );
-  return <Work user={user} />;
+  return <Work key={user.session_id ?? user.user.id} user={user} />;
 }
 function currentPage() {
   const path = location.pathname.slice(1).replace(/\/+$/, "");
   return !path || path === "login" ? "schedule" : path;
 }
 function Work({ user }: { user: User }) {
+  const [tool,setTool] = useState<ToolMode>();
   const [comparison, setComparison] = useState<Comparison>();
   const [incoming, receive] = useState<File[]>([]);
   async function scenarios(list: Change[], c: Config) {
     if (!book) return;
     const choices: Preview[] = [];
-    for (const strategy of ["deadline", "output", "labor"] as const)
+    // Учебный симулятор не различает стратегии планировщика.
+    if (demo) choices.push(await requestPreview(book,c,plan?.version ?? 0,list));
+    else for (const strategy of ["deadline", "output", "labor"] as const)
       choices.push(
         await requestPreview(book, c, plan?.version ?? 0, list, strategy),
       );
@@ -1117,6 +1132,7 @@ function Work({ user }: { user: User }) {
   function jump(id: string) {
     showWarn(false);
     route("orders");
+    pick(id);
     find(id);
     status("");
     rank("");
@@ -1810,6 +1826,12 @@ function Work({ user }: { user: User }) {
             <span>{title}</span>
           </button>
         ))}
+        <Onboarding session={user}
+          userId={user.user.id}
+          page={page}
+          route={route}
+          onOpen={() => setMobileMenu(false)}
+        />
         {!mobile && sourceBar}
         <button
           data-nav="settings"
@@ -1837,6 +1859,7 @@ function Work({ user }: { user: User }) {
               }
             </small>
           </span>
+          {user.session_id && <Account user={user} exit={logout} />}
           <button
             aria-label="Выйти"
             onClick={() =>
@@ -1853,7 +1876,10 @@ function Work({ user }: { user: User }) {
       </aside>
       <main id="workspace" tabIndex={-1} inert={mobile && mobileMenu}>
         {mobile && sourceBar}
-        <Appearance active={page === "settings"} />
+        <Appearance
+          active={page === "settings"}
+          training={<OnboardingSettings userId={user.user.id} />}
+        />
         {page !== "settings" && (
           <div
             className={
@@ -1905,7 +1931,7 @@ function Work({ user }: { user: User }) {
                     {write && (
                       <>
                         {(page === "schedule" || page === "orders") && (
-                          <button onClick={() => modify()}>
+                          <button data-guide="create" onClick={() => modify()}>
                             <Plus />
                             Новый заказ
                           </button>
@@ -1936,7 +1962,7 @@ function Work({ user }: { user: User }) {
                             Сбросить
                           </button>
                         )}
-                        <button
+                        <button data-guide="check"
                           onClick={() =>
                             run(() =>
                               calculate(
@@ -2024,6 +2050,27 @@ function Work({ user }: { user: User }) {
                   </dl>
                   {issueButton}
                 </div>
+              )}
+              {page === "schedule" && i && (
+                <PlanTools inputs={i} result={blocked ? undefined : result} write={write && !busy} live={!demo}
+                  launch={(tool,mode,target)=>{
+                    setTool(tool);
+                    fail("");
+                    setSourceLine(undefined);
+                    setOrder(target);
+                    edit(mode);
+                  }}
+                  jump={jump}
+                  navigate={(destination,issue)=>{
+                    route(destination);
+                    if(destination==="staff") setStaffView("day");
+                    if(destination==="materials") searchMaterials(i.orders.find(o=>o.order_id===issue.order_id)?.sku ?? "");
+                    if(destination==="schedule"){
+                      filter(issue.area ?? "");
+                      showWarn(true);
+                    }
+                  }}
+                />
               )}
               {offline && (
                 <div role="alert" className="notice">
@@ -2218,7 +2265,7 @@ function Work({ user }: { user: User }) {
                   data={comparison}
                   close={() => setComparison(undefined)}
                   choose={(p) => {
-                    edit(undefined);
+                    setTool(undefined); edit(undefined);
                     review(undefined);
                     setChanges(comparison.list);
                     setConfig(comparison.config);
@@ -3178,6 +3225,7 @@ function Work({ user }: { user: User }) {
                   )}
                   {mode && write && (
                     <Editor
+                      tool={tool} pending={busy} serverError={error}
                       mode={mode}
                       i={i}
                       config={config}
@@ -3185,7 +3233,7 @@ function Work({ user }: { user: User }) {
                       order={order}
                       sourceLine={sourceLine}
                       partial={result?.status === "partial"}
-                      close={() => edit(undefined)}
+                      close={() => {if(!busy){setTool(undefined);edit(undefined)}}}
                       submit={(list, c, note, recalc) => {
                         if (recalc === "compare") {
                           void run(() =>
@@ -3193,7 +3241,7 @@ function Work({ user }: { user: User }) {
                           );
                           return;
                         }
-                        edit(undefined);
+                        setTool(undefined); edit(undefined);
                         if (note !== undefined) {
                           void run(() => save(note));
                           return;

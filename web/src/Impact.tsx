@@ -8,7 +8,7 @@ export type Comparison = {
   list: Change[];
   config: Config;
 };
-const names = [
+const strategies = [
   "Соблюдение сроков",
   "Максимальная выработка",
   "Минимальный наём",
@@ -33,6 +33,7 @@ export function Impact({
   choose: (p: Preview) => void;
 }) {
   const { before, choices } = data;
+  const names = choices.length === 1 ? ["Учебный вариант"] : strategies;
   const old = before && metrics(before);
   const scores = choices.map((p) => metrics(p.result));
   return (
@@ -49,7 +50,7 @@ export function Impact({
           Сравнение с текущим расчётом. Выбор откроет черновик. Сохранённая
           версия останется прежней.
         </p>
-        {scores.every((s) => s.every((v, k) => v === scores[0][k])) && (
+        {scores.length > 1 && scores.every((s) => s.every((v, k) => v === scores[0][k])) && (
           <p>
             По основным показателям варианты равноценны. Размещение заданий
             можно проверить в подробностях.
