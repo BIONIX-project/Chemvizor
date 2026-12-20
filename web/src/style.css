@@ -371,32 +371,6 @@ header button {
   white-space: nowrap;
   font-size: var(--text-small);
 }
-.demoInfo {
-  position: relative;
-  flex-shrink: 0;
-  font-size: var(--text-small);
-}
-.demoInfo summary {
-  cursor: pointer;
-  padding: var(--space-2xs) var(--space-xs);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  color: var(--muted);
-  background: var(--shade);
-}
-.demoInfo p {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
-  z-index: var(--z-dropdown);
-  width: min(320px, 85vw);
-  padding: var(--space-md);
-  color: var(--ink);
-  background: var(--paper);
-  border: 1px solid var(--field);
-  box-shadow: var(--shadow-dropdown);
-  border-radius: var(--radius-card);
-}
 .spacer {
   flex: 1;
 }
@@ -758,8 +732,9 @@ td small {
 @media (max-width: 700px) {
   .layout {
     display: block;
-  }
-  .layout > aside {
+}
+
+.layout > aside {
     position: fixed;
     left: 0;
     width: 100%;height:auto;max-height:92dvh;border-bottom:1px solid var(--line);
@@ -828,9 +803,6 @@ td small {
   }
   .source svg {
     display: none;
-  }
-  .demoInfo summary {
-    padding: var(--space-xs);
   }
   section {
     padding-top: var(--space-sm);

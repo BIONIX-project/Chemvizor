@@ -8,7 +8,7 @@ import {
   type Palette,
   type ColorKey,
 } from "./palette";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { Segmented } from "./Segmented";
 import {
@@ -174,7 +174,14 @@ function ScheduleExample() {
   );
 }
 
-export function Appearance({ active }: { active: boolean }) {
+export function Appearance({
+  active,
+  training,
+}: {
+  active: boolean;
+  /** Блок обучения передаётся со страницы, чтобы настройки не зависели от пользователя. */
+  training?: ReactNode;
+}) {
   const [resolved, resolve] = useState(initial);
   const [invalid, report] = useState<Partial<Record<ColorKey, string>>>({});
   const hasError = Object.keys(invalid).length > 0;
@@ -436,6 +443,7 @@ export function Appearance({ active }: { active: boolean }) {
           )}
         </div>
       </div>
+      {training}
     </section>
   );
 }
