@@ -1,0 +1,120 @@
+.accountPanel {
+  width: min(520px, calc(100vw - 24px));
+  max-height: 90dvh;
+  overflow: auto;
+  padding: clamp(16px, 4vw, 26px);
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  margin: auto;
+  overscroll-behavior: contain;
+}
+.accountPanel::backdrop {
+  background: color-mix(in srgb, var(--ink) 32%, transparent);
+}
+.accountPanel.locked::backdrop {
+  background: var(--page);
+}
+.accountPanel.locked {
+  width: min(420px, calc(100vw - 24px));
+}
+.accountPanel h2 {
+  font-size: var(--text-title);
+  line-height: 1.28;
+  margin: 0;
+}
+.accountPanel h3 {
+  font-size: var(--text-body);
+  margin: 18px 0 0;
+}
+.accountPanel p {
+  color: var(--muted);
+  font-size: var(--text-ui);
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.accountPanel [role="alert"] {
+  color: var(--danger);
+}
+.accountTitle,
+.accountTabs,
+.accountRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.accountTitle,
+.accountRow {
+  justify-content: space-between;
+}
+.accountTabs {
+  margin: 16px 0;
+  gap: 4px;
+}
+.accountTabs button {
+  flex: auto;
+  border-color: transparent;
+  background: var(--shade);
+  padding-inline: 8px;
+}
+.accountTabs [aria-pressed="true"] {
+  color: var(--tab-text);
+  background: var(--tab);
+}
+.accountRow {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-ui);
+}
+.accountRow div {
+  flex: 1;
+  min-width: 145px;
+  overflow-wrap: anywhere;
+}
+.accountRow p {
+  margin: 3px 0 0;
+  font-size: var(--text-caption);
+}
+.accountPanel svg {
+  width: 18px;
+  height: 18px;
+}
+.accountPanel.locked > svg {
+  margin-bottom: 12px;
+  width: 28px;
+  height: 28px;
+}
+.accountPanel form,
+.accountField,
+.accountCodes {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.accountField {
+  font-size: var(--text-ui);
+  gap: 6px;
+}
+.accountPanel code {
+  display: block;
+  user-select: all;
+  overflow-wrap: anywhere;
+  background: var(--shade);
+  padding: 10px;
+  font-size: var(--text-caption);
+}
+.accountCodes {
+  gap: 4px;
+  margin: 12px 0;
+}
+body:has(.accountPanel[open]) {
+  overflow: hidden;
+}
+@media print {
+  body:has(.accountPanel[open]) {
+    display: none;
+  }
+}
