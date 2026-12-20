@@ -1,3 +1,6 @@
+import { Impact, type Comparison } from "./Impact";
+import { Directory, Incoming } from "./Incoming";
+import "./incoming.css";
 import { GraphHistory, type GraphStep } from "./GraphHistory";
 import { LockActions, LockMark, useLockMenu } from "./JobLocks";
 import { groupContext, groupSlots } from "./groupMove";
@@ -74,6 +77,8 @@ import {
   type Order,
   type Inputs,
   type Book,
+  type MonthlyPlan,
+  type MonthlyLine,
   type Plan,
   type Preview,
   type Summary,
@@ -109,6 +114,7 @@ const nav = [
   ["materials", "Материалы", Boxes],
   ["imports", "Импорт данных", FileUp],
   ["history", "История версий", History],
+  ["catalog", "Справочники", Boxes],
 ] as const;
 const fmt = (n?: number | null) =>
   n == null ? "–" : n.toLocaleString("ru-RU", { maximumFractionDigits: 3 });
@@ -121,6 +127,113 @@ const date = (v: string) =>
 const time = (v: string) => v.slice(11, v.slice(17, 19) === "00" ? 16 : 19);
 const people = (p: People) => p.men + " м / " + p.women + " ж";
 const byId = encodeURIComponent;
+const months = [
+  "Январь",
+  "Февраль",
+  "Март",
+  "Апрель",
+  "Май",
+  "Июнь",
+  "Июль",
+  "Август",
+  "Сентябрь",
+  "Октябрь",
+  "Ноябрь",
+  "Декабрь",
+];
+
+function MonthlyView({
+  plan,
+  create,
+  close,
+}: {
+  plan: MonthlyPlan & { name: string };
+  create?: (item: MonthlyLine) => void;
+  close: () => void;
+}) {
+  const [month, selectMonth] = useState(
+    Math.min(...plan.lines.map((x) => x.month)),
+  );
+  const [query, search] = useState("");
+  const items = plan.lines.filter(
+    (x) =>
+      x.month === month &&
+      [x.product, x.customer, x.area]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  return (
+    <section className="monthlyView">
+      <div className="actions">
+        <h2>Помесячный план</h2>
+        <span>{plan.name}</span>
+        <div className="spacer" />
+        <button onClick={close}>Закрыть просмотр</button>
+      </div>
+      <p>
+        План в штуках с листа «массив». Просмотр доступен до обновления
+        страницы.{" "}
+        {create
+          ? "Перед созданием заказа проверьте количество, позицию и срок."
+          : "Для создания заказов загрузите или откройте сменную книгу со справочником и штатом."}
+      </p>
+      <div className="actions">
+        <select
+          aria-label="Месяц плана"
+          value={month}
+          onChange={(e) => selectMonth(Number(e.target.value))}
+        >
+          {months.map(
+            (m, k) =>
+              plan.lines.some((x) => x.month === k + 1) && (
+                <option key={m} value={k + 1}>
+                  {m}
+                </option>
+              ),
+          )}
+        </select>
+        <input
+          type="search"
+          aria-label="Поиск по месячному плану"
+          placeholder="Клиент, товар или цех"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        <strong>
+          {items.length} поз. · {fmt(items.reduce((sum, x) => sum + x.qty, 0))}{" "}
+          шт.
+        </strong>
+      </div>
+      <Grid
+        heads={[
+          "Строка",
+          "Покупатель",
+          "Номенклатура",
+          "Цех / станок",
+          "План, шт.",
+          ...(create ? ["Действие"] : []),
+        ]}
+        rows={items.map((x) => [
+          x.row,
+          x.customer,
+          x.product,
+          x.area || "–",
+          fmt(x.qty),
+          ...(create
+            ? [
+                <button className="link" onClick={() => create(x)}>
+                  В заказ
+                </button>,
+              ]
+            : []),
+        ])}
+        empty="Совпадений нет"
+      />
+    </section>
+  );
+}
+
 function Grid({
   scrollRef,
   onPointerDown,
@@ -574,6 +687,17 @@ function currentPage() {
   return !path || path === "login" ? "schedule" : path;
 }
 function Work({ user }: { user: User }) {
+  const [comparison, setComparison] = useState<Comparison>();
+  const [incoming, receive] = useState<File[]>([]);
+  async function scenarios(list: Change[], c: Config) {
+    if (!book) return;
+    const choices: Preview[] = [];
+    for (const strategy of ["deadline", "output", "labor"] as const)
+      choices.push(
+        await requestPreview(book, c, plan?.version ?? 0, list, strategy),
+      );
+    setComparison({ choices, config: c, list, before: result });
+  }
   const [page, go] = useState(currentPage);
   const [unavailable, setUnavailable] =
     useState<ReturnType<typeof requestFault>>();
@@ -668,6 +792,8 @@ function Work({ user }: { user: User }) {
   const get = <T,>(p: string, b?: unknown, k?: string) => api<T>(p, user, b, k);
   const viewer = user.user.role === "viewer";
   const old = !!plan && plan.version !== book?.latest_version;
+  const [monthly, setMonthly] = useState<MonthlyPlan & { name: string }>();
+  const [sourceLine, setSourceLine] = useState<MonthlyLine>();
   const [pendingFile, chooseFile] = useState<File>();
   const [issues, setIssues] = useState<Issue[]>([]),
     [conflict, stale] = useState(false),
@@ -765,6 +891,7 @@ function Work({ user }: { user: User }) {
     c: Config,
     version: number,
     list: Change[],
+    strategy?: "deadline" | "output" | "labor",
   ) {
     return get<Preview>("/plans/preview", {
       dataset_id: b.dataset_id,
@@ -773,6 +900,7 @@ function Work({ user }: { user: User }) {
       days: c.days,
       as_of: local(c.asOf),
       changes: list,
+      strategy,
     });
   }
   async function calculate(
@@ -799,7 +927,9 @@ function Work({ user }: { user: User }) {
     const inputs =
       p?.inputs ??
       (await get<{ inputs: Inputs }>("/imports/" + byId(b.dataset_id))).inputs;
-    const dates = inputs.orders.map((o) => o.ship_date).sort(),
+    const dates = inputs.orders
+        .flatMap((o) => [o.period_start ?? o.ship_date, o.ship_date])
+        .sort(),
       start =
         p?.request.start_date ??
         dates[0] ??
@@ -809,7 +939,7 @@ function Work({ user }: { user: User }) {
       days:
         p?.request.days ??
         Math.min(
-          31,
+          366,
           1 +
             Math.max(
               0,
@@ -847,7 +977,8 @@ function Work({ user }: { user: User }) {
       const { items } = await get<{ items: Book[] }>("/imports");
       setBooks(items);
       if (!items.length) {
-        if (page !== "settings" && page !== "imports") route("imports");
+        if (page !== "settings" && page !== "imports" && page !== "catalog")
+          route("imports");
       } else {
         await open(items[0], undefined, demo);
       }
@@ -885,6 +1016,7 @@ function Work({ user }: { user: User }) {
     showWarn(false);
   }
   function modify(o?: Order) {
+    setSourceLine(undefined);
     setOrder(o);
     edit("Заказ");
   }
@@ -899,7 +1031,17 @@ function Work({ user }: { user: User }) {
       form.set("file", f);
       if (uploadKey.current?.file !== f)
         uploadKey.current = { file: f, key: crypto.randomUUID() };
-      const b = await get<Book>("/imports", form, uploadKey.current.key);
+      const b = await get<Book | MonthlyPlan>(
+        "/imports",
+        form,
+        uploadKey.current.key,
+      );
+      if ("lines" in b) {
+        uploadKey.current = null;
+        setMonthly({ ...b, name: f.name });
+        setUpload("");
+        return;
+      }
       uploadKey.current = null;
       setBooks([b, ...books]);
       await open(b);
@@ -1418,7 +1560,8 @@ function Work({ user }: { user: User }) {
         t.shift.split(" ")[0] === absentTeam.shift.split(" ")[0],
     );
   const lastOrder = [...changes].reverse().find((c) => c.op === "put_order");
-  const workingPage = page !== "history" && page !== "imports";
+  const workingPage =
+    page !== "history" && page !== "imports" && page !== "catalog";
   const dayJobs =
     result?.jobs.filter(
       (j) => j.start.startsWith(day) && (!area || j.area === area),
@@ -1655,7 +1798,7 @@ function Work({ user }: { user: User }) {
         {nav.map(([p, title, Icon]) => (
           <button
             key={p}
-            disabled={!base && p !== "imports"}
+            disabled={!base && p !== "imports" && p !== "catalog"}
             data-nav={p}
             className={p === page ? "active" : ""}
             title={title}
@@ -1774,6 +1917,16 @@ function Work({ user }: { user: User }) {
                         >
                           <SlidersHorizontal />
                         </button>
+                        {!demo && write && (
+                          <button
+                            disabled={busy}
+                            onClick={() =>
+                              void run(() => scenarios(changes, config))
+                            }
+                          >
+                            Что изменится?
+                          </button>
+                        )}
                         {dirty && (
                           <button
                             onClick={() =>
@@ -2040,14 +2193,18 @@ function Work({ user }: { user: User }) {
                   {describe(w)}
                 </p>
               ))}
-              {base && !result && !blocked && page !== "imports" && (
-                <p className="notice">
-                  Данные загружены.{" "}
-                  {viewer
-                    ? "Ожидается сохранённая версия."
-                    : "Проверьте даты в параметрах и нажмите «Пересчитать». Чтобы добавить заказ вручную, откройте «Заказы» → «Новый заказ»."}
-                </p>
-              )}
+              {base &&
+                !result &&
+                !blocked &&
+                page !== "imports" &&
+                page !== "catalog" && (
+                  <p className="notice">
+                    Данные загружены.{" "}
+                    {viewer
+                      ? "Ожидается сохранённая версия."
+                      : "Проверьте даты в параметрах и нажмите «Пересчитать». Чтобы добавить заказ вручную, откройте «Заказы» → «Новый заказ»."}
+                  </p>
+                )}
               {blocked && (
                 <div className="notice">
                   Изменения в черновике. Нажмите «Пересчитать».{" "}
@@ -2056,13 +2213,37 @@ function Work({ user }: { user: User }) {
                     : "Нет актуального результата."}
                 </div>
               )}
+              {comparison && (
+                <Impact
+                  data={comparison}
+                  close={() => setComparison(undefined)}
+                  choose={(p) => {
+                    edit(undefined);
+                    review(undefined);
+                    setChanges(comparison.list);
+                    setConfig(comparison.config);
+                    setPreview(p);
+                    setRetry(undefined);
+                    stale(false);
+                    saveKey.current = crypto.randomUUID();
+                    setComparison(undefined);
+                    move(0);
+                    route("schedule");
+                  }}
+                />
+              )}
+              {page === "catalog" && (
+                <Directory
+                  user={user}
+                  readOnly={viewer || offline || limited}
+                />
+              )}
               {page === "imports" && (
                 <>
-                  {!books.length && !viewer && (
+                  {!books.length && !viewer && !monthly && (
                     <p>
-                      Начните с книги Excel со справочником позиций, заказами и
-                      штатом. После загрузки откройте «Заказы» и нажмите «Новый
-                      заказ» для ручного ввода.
+                      Загрузите заказы или помесячный план. Станки, нормы и
+                      бригады берутся из справочника.
                     </p>
                   )}
                   {!viewer && (
@@ -2071,7 +2252,10 @@ function Work({ user }: { user: User }) {
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={(e) => {
                         e.preventDefault();
-                        if (e.dataTransfer.files.length === 1)
+                        if (!demo) {
+                          receive(Array.from(e.dataTransfer.files));
+                          chooseFile(e.dataTransfer.files[0]);
+                        } else if (e.dataTransfer.files.length === 1)
                           chooseFile(e.dataTransfer.files[0]);
                         else fail("Выберите один файл");
                       }}
@@ -2084,30 +2268,61 @@ function Work({ user }: { user: User }) {
                       </b>
                       <span className="pick">Выбрать файл</span>
                       <small>
-                        Один файл XLSX до 10 МиБ
+                        Заказы, накладные, месячные планы, сменная книга · до 10
+                        МиБ на файл
                         {demo
                           ? " · Для демо используйте обезличенный образец"
                           : ""}
                       </small>
                       <input
                         type="file"
-                        accept=".xlsx"
+                        multiple={!demo}
+                        accept={demo ? ".xlsx" : ".xls,.xlsx"}
                         disabled={offline || limited}
                         onChange={(e) => {
+                          receive(Array.from(e.target.files ?? []));
                           chooseFile(e.target.files?.[0]);
                           e.target.value = "";
                         }}
                       />
                     </label>
                   )}
+                  {!demo && !viewer && (
+                    <Incoming
+                      user={user}
+                      files={pendingFile ? incoming : []}
+                      disabled={offline || limited || busy}
+                      clear={() => chooseFile(undefined)}
+                      standard={upload}
+                      ready={async (b) => {
+                        if (!discard()) return;
+                        setBooks([
+                          b,
+                          ...books.filter((x) => x.dataset_id !== b.dataset_id),
+                        ]);
+                        await open(b, undefined, true);
+                        route("schedule");
+                      }}
+                    />
+                  )}
                   {pendingFile && (
                     <div className="actions pendingUpload">
                       <span>
-                        {pendingFile.name} · {fmt(pendingFile.size / 1024)} КБ
+                        {incoming.length > 1
+                          ? incoming.length + " файлов"
+                          : pendingFile.name}{" "}
+                        ·{" "}
+                        {fmt(
+                          (incoming.length > 1
+                            ? incoming.reduce((sum, f) => sum + f.size, 0)
+                            : pendingFile.size) / 1024,
+                        )}{" "}
+                        КБ
                       </span>
                       <button
-                        className="primary"
-                        disabled={offline || limited}
+                        className={demo ? "primary" : ""}
+                        title="Отдельный просмотр месячной или сменной книги"
+                        disabled={offline || limited || incoming.length > 1}
                         onClick={() => {
                           upload(pendingFile);
                           chooseFile(undefined);
@@ -2115,6 +2330,11 @@ function Work({ user }: { user: User }) {
                       >
                         Загрузить книгу
                       </button>
+                      {!demo && incoming.length === 1 && (
+                        <small>
+                          Только для сменной книги или просмотра без расчёта
+                        </small>
+                      )}
                       <button onClick={() => chooseFile(undefined)}>
                         Убрать файл
                       </button>
@@ -2125,6 +2345,23 @@ function Work({ user }: { user: User }) {
                     <button onClick={() => upload(uploadKey.current!.file)}>
                       Повторить отправку
                     </button>
+                  )}
+                  {monthly && (
+                    <MonthlyView
+                      key={monthly.name}
+                      plan={monthly}
+                      close={() => setMonthly(undefined)}
+                      create={
+                        i && write
+                          ? (x) => {
+                              setSourceLine(x);
+                              setOrder(undefined);
+                              route("orders");
+                              edit("Заказ");
+                            }
+                          : undefined
+                      }
+                    />
                   )}
                   <h2>Загруженные книги</h2>
                   <Grid
@@ -2159,7 +2396,7 @@ function Work({ user }: { user: User }) {
                   />
                 </>
               )}
-              {i && page !== "imports" && (
+              {i && page !== "imports" && page !== "catalog" && (
                 <>
                   {result &&
                     workingPage &&
@@ -2946,9 +3183,16 @@ function Work({ user }: { user: User }) {
                       config={config}
                       date={day}
                       order={order}
+                      sourceLine={sourceLine}
                       partial={result?.status === "partial"}
                       close={() => edit(undefined)}
                       submit={(list, c, note, recalc) => {
+                        if (recalc === "compare") {
+                          void run(() =>
+                            scenarios(mergeChanges(changes, list), c ?? config),
+                          );
+                          return;
+                        }
                         edit(undefined);
                         if (note !== undefined) {
                           void run(() => save(note));
