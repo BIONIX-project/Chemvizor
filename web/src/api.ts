@@ -5,18 +5,20 @@ export type Interval = { start: string; end: string };
 export type User = Schema["SessionResponse"];
 export type Order = Schema["Order"];
 export type Stock = Schema["Stock-Output"];
-export type Sku = Schema["Sku"];
+export type Sku = Schema["Sku-Output"];
 export type Absence = Schema["Absence"];
 export type Outage = Schema["Outage"];
 export type Lock = Schema["Lock"];
 export type Supply = Schema["Supply"];
-export type Inputs = Schema["Inputs"];
+export type Inputs = Schema["Inputs-Output"];
 export type RequestBody = Schema["PreviewRequest-Output"];
 export type People = Schema["People"];
 export type Result = Schema["Result"];
 export type Preview = Schema["PreviewResponse"];
 export type Summary = Schema["Summary"];
 export type Plan = Schema["Plan"];
+export type MonthlyPlan = Schema["MonthlyPlan"];
+export type MonthlyLine = Schema["MonthlyLine"];
 export type Book = Schema["ImportRecord"];
 export type Issue = Schema["Issue"];
 export type Change = RequestBody["changes"][number];
@@ -62,9 +64,14 @@ export async function api<T>(
     headers,
     body: empty ? undefined : file ? body : JSON.stringify(body),
     credentials: "same-origin",
+    mode: "same-origin",
+    redirect: "error",
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
     signal: AbortSignal.timeout(45000),
   });
   if (!r.ok) {
+    if (r.status === 423) window.dispatchEvent(new Event("bionix-lock"));
     const e = (await r.json().catch(() => null))?.error;
     const retry = r.headers.get("Retry-After") || "60";
     const wait = Math.max(
